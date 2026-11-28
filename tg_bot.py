@@ -384,9 +384,9 @@ def tg_get(method, params=None) -> dict:
     return data
 
 
-def tg_post(method, json_data=None) -> dict:
+def tg_post(method, json_data=None, timeout=None) -> dict:
     url = API_BASE + "/" + method
-    r = requests.post(url, json=json_data or {}, timeout=HTTP_TIMEOUT)
+    r = requests.post(url, json=json_data or {}, timeout=timeout or HTTP_TIMEOUT)
     if not r.ok:
         logging.error("tg %s failed: %s %s | body=%s",
                       method, r.status_code, r.reason, r.text[:500])
@@ -2232,9 +2232,10 @@ def _handle_callback(cb):
     chat_id = chat.get("id")
     # Always ack to stop the spinner on the client
     try:
-        tg_post("answerCallbackQuery", {"callback_query_id": cb_id})
-    except Exception:
-        pass
+        # 5s — Telegram требует ack <=15s, иначе 400 query is too old
+        tg_post("answerCallbackQuery", {"callback_query_id": cb_id}, timeout=5)
+    except Exception as e:
+        logging.debug("answerCallbackQuery: %s", e)
     if chat_id is None or not data:
         return
     if TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
