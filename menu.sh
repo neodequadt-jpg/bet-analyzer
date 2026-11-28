@@ -19,7 +19,10 @@ fi
 
 run_bot_bg() {
     ( set -a; source "$HOME/.bet_env"; set +a
-      exec .venv/bin/python -u tg_bot.py ) >> bot.log 2>&1 &
+      exec env -u all_proxy -u ALL_PROXY \
+        http_proxy=http://127.0.0.1:18080 https_proxy=http://127.0.0.1:18080 \
+        no_proxy="127.0.0.1,localhost,telegram-api-proxy.neodequadt.workers.dev" \
+        .venv/bin/python -u tg_bot.py ) >> bot.log 2>&1 &
 }
 
 show_status() {
