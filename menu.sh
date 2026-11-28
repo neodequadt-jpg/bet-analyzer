@@ -133,6 +133,61 @@ while true; do
             rm -f bot.pid
             echo -e "${GREEN}Процессы остановлены.${NC}"; sleep 2
             ;;
+        10)
+            while true; do
+                clear
+                echo -e "${BLUE}=== УПРАВЛЕНИЕ ПОДПИСКАМИ ===${NC}"
+                .venv/bin/python - <<'PYSUB'
+import json, time
+from pathlib import Path
+f = Path("data/subscribers.json")
+d = json.loads(f.read_text()) if f.exists() else {}
+if not d:
+    print("(пусто)")
+else:
+    print(f"{'chat_id':>15} | {'expires':<20} | status")
+    print("-" * 55)
+    now = time.time()
+    for cid, rec in d.items():
+        exp = rec.get('expires_ts', 0)
+        st = "ACTIVE" if exp > now else "EXPIRED"
+        print(f"{cid:>15} | {time.strftime('%Y-%m-%d %H:%M', time.localtime(exp)):<20} | {st}")
+PYSUB
+                echo
+                echo "  a) выдать / продлить"
+                echo "  r) отозвать"
+                echo "  0) назад"
+                read -p "> " subchoice
+                case $subchoice in
+                    a)
+                        read -p "chat_id: " cid
+                        read -p "дней (по умолчанию 30): " days
+                        days=${days:-30}
+                        .venv/bin/python -c "import tg_bot; tg_bot.grant_premium($cid, days=$days); print('ok')"
+                        ;;
+                    r)
+                        read -p "chat_id: " cid
+                        .venv/bin/python - "$cid" <<'PYREV'
+import json, sys
+from pathlib import Path
+f = Path("data/subscribers.json")
+d = json.loads(f.read_text()) if f.exists() else {}
+cid = sys.argv[1]
+if cid in d:
+    del d[cid]
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=2))
+    tmp.replace(f)
+    print("revoked:", cid)
+else:
+    print("not found:", cid)
+PYREV
+                        ;;
+                    0) break ;;
+                esac
+                read -p "ENTER..." _
+            done
+            ;;
         0)
             echo -e "${GREEN}Выход.${NC}"; exit 0
             ;;
