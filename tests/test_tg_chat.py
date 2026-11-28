@@ -86,7 +86,7 @@ class TestDispatch(unittest.TestCase):
 class TestHandleCallback(unittest.TestCase):
     def test_acks_then_replies(self):
         calls = []
-        def fake_post(method, json_data=None):
+        def fake_post(method, json_data=None, timeout=None):
             calls.append((method, json_data))
             return {"ok": True}
         # Updated mock to match cmd_value's new return type (text, keyboard)
@@ -109,7 +109,7 @@ class TestHandleCallback(unittest.TestCase):
 
     def test_whitelist_blocks_reply(self):
         calls = []
-        def fake_post(method, json_data=None):
+        def fake_post(method, json_data=None, timeout=None):
             calls.append((method, json_data))
             return {"ok": True}
         with mock.patch.object(tg_bot, "tg_post", fake_post), \
@@ -330,7 +330,7 @@ class TestRateLimitAndRejection(unittest.TestCase):
 
     def test_whoami_message_has_admin_hint(self):
         calls = []
-        def fake_post(method, json_data=None):
+        def fake_post(method, json_data=None, timeout=None):
             calls.append((method, json_data))
             return {"ok": True}
         with mock.patch.object(tg_bot, "tg_post", fake_post):
