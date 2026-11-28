@@ -17,6 +17,11 @@ if [ ! -f "$HOME/.bet_env" ]; then
     sleep 2
 fi
 
+run_bot_bg() {
+    ( set -a; source "$HOME/.bet_env"; set +a
+      exec .venv/bin/python -u tg_bot.py ) >> bot.log 2>&1 &
+}
+
 show_status() {
     echo -e "${BLUE}=== СТАТУС СИСТЕМЫ ===${NC}"
     if pgrep -f "tg_bot.py" > /dev/null; then
