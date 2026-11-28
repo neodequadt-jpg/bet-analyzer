@@ -61,13 +61,15 @@ while true; do
 
     case $choice in
         1)
-            pkill -f tg_bot.py 2>/dev/null
-            echo -e "${YELLOW}Запуск через Tor...${NC}"
-            if ! systemctl is-active --quiet tor@default; then
-                sudo systemctl start tor; sleep 5
+            pkill -f '[t]g_bot\.py' 2>/dev/null
+            echo -e "${YELLOW}Запуск через opera-proxy...${NC}"
+            if ! pgrep -f opera-proxy >/dev/null; then
+                nohup /snap/opera-proxy/342/opera-proxy > ~/logs/opera-proxy.log 2>&1 &
+                sleep 8
             fi
-            torsocks ./bot.sh > bot.log 2>&1 &
-            sleep 2; echo -e "${GREEN}Запущено.${NC}"; sleep 1
+            run_bot_bg
+            sleep 8
+            pgrep -af '[t]g_bot\.py' && echo -e "${GREEN}Запущено.${NC}"
             ;;
         2)
             pkill -f '[t]g_bot\.py' 2>/dev/null
@@ -85,9 +87,10 @@ while true; do
             pgrep -af '[t]g_bot\.py' && echo -e "${GREEN}Запущено.${NC}"
             ;;
         3)
-            pkill -f tg_bot.py 2>/dev/null
-            ./bot.sh > bot.log 2>&1 &
-            echo -e "${GREEN}Запущено напрямую.${NC}"; sleep 2
+            pkill -f '[t]g_bot\.py' 2>/dev/null
+            run_bot_bg
+            sleep 8
+            echo -e "${GREEN}Запущено напрямую.${NC}"
             ;;
         4)
             pkill -f tg_bot.py 2>/dev/null; rm -f bot.pid
@@ -110,18 +113,20 @@ while true; do
             read -p "Нажмите Enter для возврата..."
             ;;
         8)
-            echo -e "${YELLOW}Перезапуск Tor...${NC}"
-            sudo systemctl restart tor
-            echo -e "${GREEN}Tor перезапущен.${NC}"; sleep 3
+            echo -e "${YELLOW}Перезапуск OmniRoute...${NC}"
+            systemctl --user restart omniroute
+            sleep 15
+            systemctl --user is-active --quiet omniroute && \
+                echo -e "${GREEN}OmniRoute перезапущен.${NC}" || \
+                echo -e "${RED}OmniRoute не поднялся.${NC}"
             ;;
         9)
-            echo -e "${RED}АВАРИЙНАЯ ОСТАНОВКА ВСЕГО...${NC}"
-            pkill -f tg_bot.py 2>/dev/null
-            pkill -f "opera-proxy" 2>/dev/null
-            pkill -f "omni-route" 2>/dev/null
-            pkill -f "torsocks" 2>/dev/null
+            echo -e "${RED}АВАРИЙНАЯ ОСТАНОВКА...${NC}"
+            pkill -f '[t]g_bot\.py' 2>/dev/null
+            systemctl --user stop omniroute 2>/dev/null
+            pkill -f opera-proxy 2>/dev/null
             rm -f bot.pid
-            echo -e "${GREEN}Все процессы убиты.${NC}"; sleep 2
+            echo -e "${GREEN}Процессы остановлены.${NC}"; sleep 2
             ;;
         0)
             echo -e "${GREEN}Выход.${NC}"; exit 0
