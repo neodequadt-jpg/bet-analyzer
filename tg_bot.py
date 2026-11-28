@@ -387,6 +387,9 @@ def tg_get(method, params=None) -> dict:
 def tg_post(method, json_data=None) -> dict:
     url = API_BASE + "/" + method
     r = requests.post(url, json=json_data or {}, timeout=HTTP_TIMEOUT)
+    if not r.ok:
+        logging.error("tg %s failed: %s %s | body=%s",
+                      method, r.status_code, r.reason, r.text[:500])
     r.raise_for_status()
     data = r.json()
     if not data.get("ok"):
@@ -2487,9 +2490,9 @@ def _set_bot_menu() -> None:
         tg_post("setMyCommands", {"commands": [
             {"command": c, "description": d} for c, d in commands
         ]})
-        print("[tg_bot] native menu registered", file=sys.stderr)
+        logging.info("native menu registered")
     except Exception as e:
-        print(f"[tg_bot] setMyCommands failed: {_sanitize_error(e)}", file=sys.stderr)
+        logging.warning("setMyCommands failed: %s", _sanitize_error(e))
 
 
 def warmup(max_pings=5, pause=1.0) -> int:
