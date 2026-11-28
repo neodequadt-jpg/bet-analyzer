@@ -69,7 +69,9 @@ while true; do
         1)
             pkill -f '[t]g_bot\.py' 2>/dev/null
             echo -e "${YELLOW}Запуск через opera-proxy...${NC}"
-            if ! pgrep -f opera-proxy >/dev/null; then
+            if ! ss -ltn 2>/dev/null | grep -q "127.0.0.1:18080"; then
+                pkill -f opera-proxy 2>/dev/null
+                sleep 2
                 nohup /snap/opera-proxy/342/opera-proxy > ~/logs/opera-proxy.log 2>&1 &
                 sleep 8
             fi
@@ -80,7 +82,9 @@ while true; do
         2)
             pkill -f '[t]g_bot\.py' 2>/dev/null
             echo -e "${YELLOW}Запуск через opera-proxy + OmniRoute...${NC}"
-            if ! pgrep -f opera-proxy >/dev/null; then
+            if ! ss -ltn 2>/dev/null | grep -q "127.0.0.1:18080"; then
+                pkill -f opera-proxy 2>/dev/null
+                sleep 2
                 nohup /snap/opera-proxy/342/opera-proxy > ~/logs/opera-proxy.log 2>&1 &
                 sleep 8
             fi
