@@ -1,0 +1,129 @@
+#!/bin/bash
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+APP_DIR="$HOME/BET-ANALYZER"
+cd "$APP_DIR" || { echo -e "${RED}Папка $APP_DIR не найдена!${NC}"; exit 1; }
+
+# Предзапрос sudo для избежания зависаний в меню
+sudo -v 2>/dev/null
+
+# Автозагрузка токенов
+if [ -f "$HOME/.bet_env" ]; then
+    set -a; source "$HOME/.bet_env"; set +a
+else
+    echo -e "${RED}ВНИМАНИЕ: ~/.bet_env не найден!${NC}"
+    sleep 2
+fi
+
+show_status() {
+    echo -e "${BLUE}=== СТАТУС СИСТЕМЫ ===${NC}"
+    if pgrep -f "tg_bot.py" > /dev/null; then
+        echo -e "Бот: ${GREEN}РАБОТАЕТ (PID: $(pgrep -f tg_bot.py))${NC}"
+    else
+        echo -e "Бот: ${RED}ОСТАНОВЛЕН${NC}"
+    fi
+
+    if systemctl is-active --quiet tor@default; then
+        TOR_STATUS=$(curl --socks5-hostname 127.0.0.1:9050 -s -m 5 -o /dev/null -w "%{http_code}" https://api.telegram.org)
+        if [ "$TOR_STATUS" == "200" ] || [ "$TOR_STATUS" == "302" ]; then
+            echo -e "Tor: ${GREEN}АКТИВЕН (Telegram OK)${NC}"
+        else
+            echo -e "Tor: ${YELLOW}ЗАПУЩЕН, НО НЕТ ДОСТУПА${NC}"
+        fi
+    else
+        echo -e "Tor: ${RED}ВЫКЛЮЧЕН${NC}"
+    fi
+    echo "-----------------------"
+}
+
+while true; do
+    clear
+    echo -e "${GREEN}=== ПАНЕЛЬ УПРАВЛЕНИЯ BET-ANALYZER (v2.0) ===${NC}"
+    show_status
+    echo "1. 🚀 Запустить через Tor"
+    echo "2. 🌐 Запустить через VPS / OmniRoute"
+    echo "3. 🚫 Запустить напрямую (без прокси)"
+    echo "4. 🛑 Остановить бота"
+    echo "5. 📋 Показать логи (tail -f)"
+    echo "6. 🧪 Запустить тесты (pytest)"
+    echo "7. 🔄 Обновить код из Git (git pull)"
+    echo "8. 🔧 Перезапустить Tor (если затупил)"
+    echo "9. 💣 АВАРИЙНАЯ ОСТАНОВКА (Убить бота, Tor, OmniRoute)"
+    echo "0. ❌ Выход"
+    read -p "Выберите действие: " choice
+
+    case $choice in
+        1)
+            pkill -f tg_bot.py 2>/dev/null
+            echo -e "${YELLOW}Запуск через Tor...${NC}"
+            if ! systemctl is-active --quiet tor@default; then
+                sudo systemctl start tor; sleep 5
+            fi
+            torsocks ./bot.sh > bot.log 2>&1 &
+            sleep 2; echo -e "${GREEN}Запущено.${NC}"; sleep 1
+            ;;
+        2)
+            pkill -f tg_bot.py 2>/dev/null
+            echo -e "${YELLOW}Запуск через VPS/OmniRoute...${NC}"
+            if command -v opera-proxy >/dev/null && command -v omni-route >/dev/null; then
+                opera-proxy --country EU > /dev/null 2>&1 &
+                omni-route > /dev/null 2>&1 &
+                sleep 3
+                ./bot.sh > bot.log 2>&1 &
+                echo -e "${GREEN}Запущено.${NC}"
+            else
+                echo -e "${RED}Ошибка: opera-proxy или omni-route не найдены.${NC}"
+            fi
+            sleep 2
+            ;;
+        3)
+            pkill -f tg_bot.py 2>/dev/null
+            ./bot.sh > bot.log 2>&1 &
+            echo -e "${GREEN}Запущено напрямую.${NC}"; sleep 2
+            ;;
+        4)
+            pkill -f tg_bot.py 2>/dev/null; rm -f bot.pid
+            echo -e "${GREEN}Бот остановлен.${NC}"; sleep 2
+            ;;
+        5)
+            echo -e "${BLUE}Выход из логов по Ctrl+C${NC}"
+            sleep 1
+            tail -n 30 -f bot.log
+            ;;
+        6)
+            echo -e "${YELLOW}Запуск тестов...${NC}"
+            source .venv/bin/activate
+            ./run_tests.sh || pytest -v
+            read -p "Нажмите Enter для возврата..."
+            ;;
+        7)
+            echo -e "${YELLOW}Обновление кода...${NC}"
+            git pull
+            read -p "Нажмите Enter для возврата..."
+            ;;
+        8)
+            echo -e "${YELLOW}Перезапуск Tor...${NC}"
+            sudo systemctl restart tor
+            echo -e "${GREEN}Tor перезапущен.${NC}"; sleep 3
+            ;;
+        9)
+            echo -e "${RED}АВАРИЙНАЯ ОСТАНОВКА ВСЕГО...${NC}"
+            pkill -f tg_bot.py 2>/dev/null
+            pkill -f "opera-proxy" 2>/dev/null
+            pkill -f "omni-route" 2>/dev/null
+            pkill -f "torsocks" 2>/dev/null
+            rm -f bot.pid
+            echo -e "${GREEN}Все процессы убиты.${NC}"; sleep 2
+            ;;
+        0)
+            echo -e "${GREEN}Выход.${NC}"; exit 0
+            ;;
+        *)
+            echo -e "${RED}Неверный ввод.${NC}"; sleep 1
+            ;;
+    esac
+done
