@@ -30,15 +30,20 @@ show_status() {
         echo -e "Бот: ${RED}ОСТАНОВЛЕН${NC}"
     fi
 
-    if systemctl is-active --quiet tor@default; then
-        TOR_STATUS=$(curl --socks5-hostname 127.0.0.1:9050 -s -m 5 -o /dev/null -w "%{http_code}" https://api.telegram.org)
-        if [ "$TOR_STATUS" == "200" ] || [ "$TOR_STATUS" == "302" ]; then
-            echo -e "Tor: ${GREEN}АКТИВЕН (Telegram OK)${NC}"
+    if pgrep -f opera-proxy >/dev/null; then
+        if ss -ltn 2>/dev/null | grep -q "127.0.0.1:18080"; then
+            echo -e "opera-proxy: ${GREEN}АКТИВЕН (127.0.0.1:18080)${NC}"
         else
-            echo -e "Tor: ${YELLOW}ЗАПУЩЕН, НО НЕТ ДОСТУПА${NC}"
+            echo -e "opera-proxy: ${YELLOW}ПРОЦЕСС ЕСТЬ, ПОРТ НЕ СЛУШАЕТ${NC}"
         fi
     else
-        echo -e "Tor: ${RED}ВЫКЛЮЧЕН${NC}"
+        echo -e "opera-proxy: ${RED}ВЫКЛЮЧЕН${NC}"
+    fi
+
+    if systemctl --user is-active --quiet omniroute; then
+        echo -e "OmniRoute:   ${GREEN}АКТИВЕН${NC}"
+    else
+        echo -e "OmniRoute:   ${RED}ВЫКЛЮЧЕН${NC}"
     fi
     echo "-----------------------"
 }
