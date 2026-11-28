@@ -150,7 +150,7 @@ else:
     print("-" * 55)
     now = time.time()
     for cid, rec in d.items():
-        exp = rec.get('expires_ts', 0)
+        exp = rec.get('expiry_ts', 0)
         st = "ACTIVE" if exp > now else "EXPIRED"
         print(f"{cid:>15} | {time.strftime('%Y-%m-%d %H:%M', time.localtime(exp)):<20} | {st}")
 PYSUB
