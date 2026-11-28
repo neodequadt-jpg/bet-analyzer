@@ -52,15 +52,16 @@ while true; do
     clear
     echo -e "${GREEN}=== ПАНЕЛЬ УПРАВЛЕНИЯ BET-ANALYZER (v2.0) ===${NC}"
     show_status
-    echo "1. 🚀 Запустить через Tor"
-    echo "2. 🌐 Запустить через VPS / OmniRoute"
+    echo "1. 🚀 Запустить через opera-proxy"
+    echo "2. 🌐 Запустить через opera-proxy + OmniRoute"
     echo "3. 🚫 Запустить напрямую (без прокси)"
     echo "4. 🛑 Остановить бота"
     echo "5. 📋 Показать логи (tail -f)"
     echo "6. 🧪 Запустить тесты (pytest)"
     echo "7. 🔄 Обновить код из Git (git pull)"
-    echo "8. 🔧 Перезапустить Tor (если затупил)"
-    echo "9. 💣 АВАРИЙНАЯ ОСТАНОВКА (Убить бота, Tor, OmniRoute)"
+    echo "8. 🔧 Перезапустить OmniRoute"
+    echo "9. 💣 АВАРИЙНАЯ ОСТАНОВКА (бот, opera-proxy, OmniRoute)"
+    echo "10. 💳 Управление подписками"
     echo "0. ❌ Выход"
     read -p "Выберите действие: " choice
 
