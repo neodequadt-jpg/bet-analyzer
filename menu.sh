@@ -12,9 +12,7 @@ cd "$APP_DIR" || { echo -e "${RED}Папка $APP_DIR не найдена!${NC}"
 sudo -v 2>/dev/null
 
 # Автозагрузка токенов
-if [ -f "$HOME/.bet_env" ]; then
-    set -a; source "$HOME/.bet_env"; set +a
-else
+if [ ! -f "$HOME/.bet_env" ]; then
     echo -e "${RED}ВНИМАНИЕ: ~/.bet_env не найден!${NC}"
     sleep 2
 fi
