@@ -70,18 +70,19 @@ while true; do
             sleep 2; echo -e "${GREEN}Запущено.${NC}"; sleep 1
             ;;
         2)
-            pkill -f tg_bot.py 2>/dev/null
-            echo -e "${YELLOW}Запуск через VPS/OmniRoute...${NC}"
-            if command -v opera-proxy >/dev/null && command -v omni-route >/dev/null; then
-                opera-proxy --country EU > /dev/null 2>&1 &
-                omni-route > /dev/null 2>&1 &
-                sleep 3
-                ./bot.sh > bot.log 2>&1 &
-                echo -e "${GREEN}Запущено.${NC}"
-            else
-                echo -e "${RED}Ошибка: opera-proxy или omni-route не найдены.${NC}"
+            pkill -f '[t]g_bot\.py' 2>/dev/null
+            echo -e "${YELLOW}Запуск через opera-proxy + OmniRoute...${NC}"
+            if ! pgrep -f opera-proxy >/dev/null; then
+                nohup /snap/opera-proxy/342/opera-proxy > ~/logs/opera-proxy.log 2>&1 &
+                sleep 8
             fi
-            sleep 2
+            if ! systemctl --user is-active --quiet omniroute; then
+                systemctl --user start omniroute
+                sleep 20
+            fi
+            run_bot_bg
+            sleep 8
+            pgrep -af '[t]g_bot\.py' && echo -e "${GREEN}Запущено.${NC}"
             ;;
         3)
             pkill -f tg_bot.py 2>/dev/null
