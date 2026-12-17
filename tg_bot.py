@@ -2493,6 +2493,8 @@ def dispatch(command: str) -> str:
         return cmd_express()
     if command == "/report":
         return cmd_report()
+    if command == "/arb" or command.startswith("/arb "):
+        return cmd_arb(command.split()[1:])
     if command == "/status":
         return cmd_status()
     if command == "/stats":
@@ -2735,8 +2737,6 @@ def _handle_callback(cb):
         _LAST_LIVE_ARGV = data.split()[1:]
     if command == "/totals":
         _LAST_TOTALS_ARGV = data.split()[1:]
-    if command == "/arb":
-        pass
     try:
         reply = dispatch(command)
     except Exception as e:
