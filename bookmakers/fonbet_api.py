@@ -22,12 +22,65 @@ SPORT_ID_RPL = 11935
 F_HOME = 921   # П1
 F_DRAW = 922   # X
 F_AWAY = 923   # П2
-F_TOTAL_OVER_25 = 930   # ТБ 2.5
-F_TOTAL_UNDER_25 = 931  # ТМ 2.5
+F_TOTAL_OVER_25 = 930   # ТБ (фактор общий для всех линий, линия в pt/p)
+F_TOTAL_UNDER_25 = 931  # ТМ (фактор общий для всех линий, линия в pt/p)
 F_HANDICAP1_P1 = 927    # Ф1 (+1)
 F_HANDICAP2_M1 = 928    # Ф2 (-1)
 
 BOOKMAKER_NAME = "Фонбет"
+
+
+def extract_total_market(raw_factors, preferred_line: float = 2.5):
+    """Выбрать тотал over/under из списка факторов Fonbet.
+
+    Факторы f=930/931 содержат линию в pt (например "2.5") и p (250).
+    Возвращает (over, under, line) или (None, None, None), если пары нет.
+    """
+    groups = {}
+    for f in raw_factors or []:
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("f")
+        if fid not in (F_TOTAL_OVER_25, F_TOTAL_UNDER_25):
+            continue
+        v = f.get("v")
+        try:
+            price = float(v)
+        except (TypeError, ValueError):
+            continue
+        if price <= 1.0:
+            continue
+
+        line = None
+        pt = f.get("pt")
+        if pt not in (None, ""):
+            try:
+                line = float(str(pt).replace(",", "."))
+            except (TypeError, ValueError):
+                line = None
+        if line is None:
+            p = f.get("p")
+            if p is not None:
+                try:
+                    line = float(p) / 100.0
+                except (TypeError, ValueError):
+                    line = None
+        if line is None:
+            continue
+
+        entry = groups.setdefault(line, {"line": line, "over": None, "under": None})
+        if fid == F_TOTAL_OVER_25:
+            entry["over"] = price
+        else:
+            entry["under"] = price
+
+    complete = [g for g in groups.values() if g["over"] and g["under"]]
+    if not complete:
+        return None, None, None
+
+    target = preferred_line if preferred_line is not None else 2.5
+    chosen = min(complete, key=lambda g: (abs(g["line"] - target), g["line"]))
+    return chosen["over"], chosen["under"], chosen["line"]
 
 
 def fetch_list_base(force: bool = False) -> dict:
@@ -79,7 +132,8 @@ def parse_rpl_events(data: dict) -> list[OddsEvent]:
         cf = cf_map.get(ev["id"])
         if not cf:
             continue
-        factors = {f["f"]: f["v"] for f in cf.get("factors", [])}
+        raw_factors = cf.get("factors", [])
+        factors = {f["f"]: f["v"] for f in raw_factors}
 
         odds_home = factors.get(F_HOME)
         odds_draw = factors.get(F_DRAW)
@@ -87,6 +141,7 @@ def parse_rpl_events(data: dict) -> list[OddsEvent]:
         if not (odds_home and odds_draw and odds_away):
             continue
 
+        total_over, total_under, total_line = extract_total_market(raw_factors, 2.5)
         out.append(OddsEvent(
             event_id=f"fonbet_{ev['id']}",
             sport="football",
@@ -98,9 +153,9 @@ def parse_rpl_events(data: dict) -> list[OddsEvent]:
             odds_home=float(odds_home),
             odds_draw=float(odds_draw),
             odds_away=float(odds_away),
-            odds_total_over=factors.get(F_TOTAL_OVER_25),
-            odds_total_under=factors.get(F_TOTAL_UNDER_25),
-            total_line=2.5,
+            odds_total_over=total_over,
+            odds_total_under=total_under,
+            total_line=total_line,
         ))
     return out
 
@@ -145,13 +200,15 @@ def parse_uefa_events(data: dict) -> list[OddsEvent]:
             cf = cf_map.get(ev["id"])
             if not cf:
                 continue
-            factors = {f["f"]: f["v"] for f in cf.get("factors", [])}
+            raw_factors = cf.get("factors", [])
+            factors = {f["f"]: f["v"] for f in raw_factors}
             odds_home = factors.get(F_HOME)
             odds_draw = factors.get(F_DRAW)
             odds_away = factors.get(F_AWAY)
             if not (odds_home and odds_draw and odds_away):
                 continue
 
+            total_over, total_under, total_line = extract_total_market(raw_factors, 2.5)
             out.append(OddsEvent(
                 event_id=f"fonbet_{ev['id']}",
                 sport="football",
@@ -163,9 +220,9 @@ def parse_uefa_events(data: dict) -> list[OddsEvent]:
                 odds_home=float(odds_home),
                 odds_draw=float(odds_draw),
                 odds_away=float(odds_away),
-                odds_total_over=factors.get(F_TOTAL_OVER_25),
-                odds_total_under=factors.get(F_TOTAL_UNDER_25),
-                total_line=2.5,
+                odds_total_over=total_over,
+                odds_total_under=total_under,
+                total_line=total_line,
             ))
     return out
 
@@ -208,12 +265,14 @@ def parse_nations_events(data: dict) -> list[OddsEvent]:
             cf = cf_map.get(ev["id"])
             if not cf:
                 continue
-            factors = {f["f"]: f["v"] for f in cf.get("factors", [])}
+            raw_factors = cf.get("factors", [])
+            factors = {f["f"]: f["v"] for f in raw_factors}
             oh = factors.get(F_HOME)
             od = factors.get(F_DRAW)
             oa = factors.get(F_AWAY)
             if not (oh and od and oa):
                 continue
+            total_over, total_under, total_line = extract_total_market(raw_factors, 2.5)
             out.append(OddsEvent(
                 event_id=f"fonbet_{ev['id']}",
                 sport="football",
@@ -225,9 +284,9 @@ def parse_nations_events(data: dict) -> list[OddsEvent]:
                 odds_home=float(oh),
                 odds_draw=float(od),
                 odds_away=float(oa),
-                odds_total_over=factors.get(F_TOTAL_OVER_25),
-                odds_total_under=factors.get(F_TOTAL_UNDER_25),
-                total_line=2.5,
+                odds_total_over=total_over,
+                odds_total_under=total_under,
+                total_line=total_line,
             ))
     return out
 

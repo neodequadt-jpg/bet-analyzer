@@ -370,6 +370,7 @@ def get_welcome_text(chat_id) -> str:
 
 
 OUTCOME_LABELS = {"home": "home", "draw": "draw", "away": "away"}
+_TOTAL_OUTCOME_RE = re.compile(r"^(over|under)_([0-9]+(?:\.[0-9]+)?)$")
 
 
 # ---------------------------------------------------------------------------
@@ -498,6 +499,12 @@ def _human_outcome(outcome, home, away) -> str:
         return "ничья"
     if outcome == "away":
         return f"победа {away}"
+    m = _TOTAL_OUTCOME_RE.match(str(outcome or ""))
+    if m:
+        side, line = m.group(1), m.group(2)
+        if side == "over":
+            return f"тотал больше {line}"
+        return f"тотал меньше {line}"
     if outcome == "over":
         return "тотал больше"
     if outcome == "under":
@@ -744,9 +751,9 @@ def build_pipeline(skip_stale_hours: float = 1.0,
                 odds_home=d.get("odds_home"),
                 odds_draw=d.get("odds_draw"),
                 odds_away=d.get("odds_away"),
-                odds_total_over=None,
-                odds_total_under=None,
-                total_line=None,
+                odds_total_over=d.get("odds_total_over"),
+                odds_total_under=d.get("odds_total_under"),
+                total_line=d.get("total_line"),
             ))
         fonbet = list(fonbet) + fonbet_today
         print(f"[build_pipeline] fonbet today: {len(fonbet_today)}", file=sys.stderr)
@@ -1110,8 +1117,9 @@ def cmd_value() -> tuple[str, dict]:
             f"({esc(ev['league'])}) · {delta}"
         )
         for vb in item["value_bets"]:
+            vb_label = _human_outcome(vb["outcome"], ev["home"], ev["away"])
             lines.append(
-                f"\u2022 {OUTCOME_LABELS.get(vb['outcome'], vb['outcome'])} @ "
+                f"\u2022 {vb_label} @ "
                 f"{esc(vb['bookmaker'])} \u2014 odds {vb['odds']}"
                 f" | EV <b>+{vb['ev'] * 100:.1f}%</b>"
                 f" | Kelly {vb['kelly'] * 100:.1f}%"
@@ -1296,8 +1304,10 @@ def cmd_express() -> str:
             total_odds *= leg['odds']
         lines = [f"\U0001F3AF <b>ЭКСПРЕСС VALUE</b> ({len(top3)} исходов)", ""]
         for i, leg in enumerate(top3, 1):
+            home_l, away_l = _event_teams(leg['event'])
+            leg_label = _human_outcome(leg['outcome'], home_l, away_l)
             lines.append(f"{i}. <b>{leg['event']}</b> ({leg['kickoff_label']})")
-            lines.append(f"   — {leg['outcome']} @ <b>{leg['odds']}</b> ({leg['bookmaker']})")
+            lines.append(f"   — {esc(leg_label)} @ <b>{leg['odds']}</b> ({leg['bookmaker']})")
             lines.append(f"   EV <b>+{leg['ev']*100:.1f}%</b> | Kelly {leg['kelly']*100:.2f}%")
             if leg['league']:
                 lines.append(f"   {leg['league'][:50]}")

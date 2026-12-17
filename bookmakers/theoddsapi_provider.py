@@ -113,7 +113,7 @@ def _extract_outcome_price(outcomes: list, team_name: str, is_home: bool) -> Opt
 def fetch_odds(
     sport_key: str = "soccer_epl",
     bookmakers: str = DEFAULT_BOOKMAKERS,
-    markets: str = "h2h",
+    markets: str = "h2h,totals",
     ttl: int = 300,
     group_exclude: list[str] | None = None,
 ) -> list[OddsEvent]:
@@ -142,6 +142,11 @@ def fetch_odds(
 
     try:
         r = session.get(url, params=params, timeout=20)
+        # Some sport/market combos may not support totals (422): retry h2h only.
+        if r.status_code == 422 and "totals" in params.get("markets", ""):
+            logger.warning("TheOddsAPI 422 for markets=%s, retry h2h only", markets)
+            params["markets"] = "h2h"
+            r = session.get(url, params=params, timeout=20)
         r.raise_for_status()
     except requests.exceptions.HTTPError as e:
         logger.error("TheOddsAPI HTTP error: %s (status=%d)", e, r.status_code)
@@ -160,10 +165,49 @@ def fetch_odds(
     return _convert_events(data, group_exclude=group_exclude)
 
 
+def _extract_totals_from_markets(markets: list, preferred_line: float = 2.5):
+    """Extract best over/under pair from totals markets.
+
+    Outcomes format: {"name": "Over", "price": 1.95, "point": 2.5}.
+    Returns (over, under, line) or (None, None, None).
+    """
+    by_point = {}
+    for market in markets or []:
+        if market.get("key") not in ("totals", "alternate_totals"):
+            continue
+        outcomes = market.get("outcomes", [])
+        if not outcomes:
+            outcomes = market.get("prices", [])
+        for o in outcomes or []:
+            name = str(o.get("name") or o.get("outcome") or "").strip().lower()
+            if name not in ("over", "under"):
+                continue
+            price = o.get("price")
+            if price is None or price <= 1.0:
+                continue
+            point = o.get("point")
+            if point is None:
+                continue
+            try:
+                line = float(point)
+                price = float(price)
+            except (TypeError, ValueError):
+                continue
+            entry = by_point.setdefault(line, {"line": line, "over": None, "under": None})
+            entry[name] = price
+
+    complete = [e for e in by_point.values() if e["over"] and e["under"]]
+    if not complete:
+        return None, None, None
+    chosen = min(complete, key=lambda e: (abs(e["line"] - preferred_line), e["line"]))
+    return chosen["over"], chosen["under"], chosen["line"]
+
+
 def _convert_events(data: list, group_exclude: list[str] | None = None) -> list[OddsEvent]:
     """Convert TheOddsAPI response to OddsEvent list.
 
     API returns 'outcomes' (not 'prices'): [{name: "Chelsea", price: 2.18}, ...]
+    Parses h2h + totals markets for each bookmaker into one OddsEvent.
 
     group_exclude: if set, skip matches whose 'group' field contains any substring.
     """
@@ -180,12 +224,15 @@ def _convert_events(data: list, group_exclude: list[str] | None = None) -> list[
         home = match.get("home_team", "")
         away = match.get("away_team", "")
         kickoff = _parse_commence_time(match.get("commence_time", ""))
+        preferred_line = 5.5 if "icehockey" in sport_key else 2.5
 
         for bk_data in match.get("bookmakers", []):
             bk_key = bk_data.get("key", "")
             bk_title = bk_data.get("title", bk_key)
+            markets = bk_data.get("markets", []) or []
+            home_odds = away_odds = draw_odds = None
 
-            for market in bk_data.get("markets", []):
+            for market in markets:
                 if market.get("key") != "h2h":
                     continue
 
@@ -201,39 +248,44 @@ def _convert_events(data: list, group_exclude: list[str] | None = None) -> list[
                 if len(outcomes) < 2:
                     continue
 
-                # Map outcomes by name matching
-                home_odds = away_odds = draw_odds = None
+                h_odds = a_odds = d_odds = None
                 for o in outcomes:
-                    name = o.get("name", "").lower()
+                    name = str(o.get("name", "")).lower()
                     price = o.get("price")
                     if price is None or price <= 1.0:
                         continue
                     if name == home.lower():
-                        home_odds = price
+                        h_odds = price
                     elif name == away.lower():
-                        away_odds = price
+                        a_odds = price
                     elif name == "draw":
-                        draw_odds = price
+                        d_odds = price
 
-                if home_odds is None or away_odds is None:
-                    continue
+                if h_odds is not None and a_odds is not None:
+                    home_odds, draw_odds, away_odds = h_odds, d_odds, a_odds
+                    break  # only first usable h2h market
 
-                events.append(OddsEvent(
-                    event_id=f"theoddsapi_{match_id}",
-                    sport="football" if "soccer" in sport_key else "hockey" if "icehockey" in sport_key else "other",
-                    league=league,
-                    home=home,
-                    away=away,
-                    kickoff_iso=kickoff,
-                    bookmaker=bk_title,
-                    odds_home=home_odds,
-                    odds_draw=draw_odds,
-                    odds_away=away_odds,
-                    odds_total_over=None,
-                    odds_total_under=None,
-                    total_line=None,
-                ))
-                break  # only first h2h market
+            if home_odds is None or away_odds is None:
+                continue
+
+            total_over, total_under, total_line = _extract_totals_from_markets(
+                markets, preferred_line=preferred_line
+            )
+            events.append(OddsEvent(
+                event_id=f"theoddsapi_{match_id}",
+                sport="football" if "soccer" in sport_key else "hockey" if "icehockey" in sport_key else "other",
+                league=league,
+                home=home,
+                away=away,
+                kickoff_iso=kickoff,
+                bookmaker=bk_title,
+                odds_home=home_odds,
+                odds_draw=draw_odds,
+                odds_away=away_odds,
+                odds_total_over=total_over,
+                odds_total_under=total_under,
+                total_line=total_line,
+            ))
     logger.info("TheOddsAPI: %d odds entries for %d matches", len(events), len(data))
     return events
 

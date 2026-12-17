@@ -13,7 +13,13 @@ Stdlib only — no new dependencies.
 """
 import time
 
-from bookmakers.fonbet_api import F_AWAY, F_DRAW, F_HOME, fetch_list_base
+from bookmakers.fonbet_api import F_AWAY, F_DRAW, F_HOME, extract_total_market, fetch_list_base
+
+_PREFERRED_TOTAL_LINE = {
+    1: 2.5,    # football
+    2: 4.5,    # hockey
+    3: 200.0,  # basketball
+}
 
 # Sport aliases (lowercase, RU+EN) -> Fonbet sport id
 SPORT_ALIASES: dict[str, int] = {
@@ -167,7 +173,8 @@ def fetch_real_today(sports=None, hours=24, max_per_sport=10):
         # odds from customFactors (f=921 home, 923 away)
         cf = custom.get(e['id'])
         if not cf: continue
-        odds = {f.get('f'): f.get('v') for f in cf.get('factors', [])}
+        raw_factors = cf.get('factors', [])
+        odds = {f.get('f'): f.get('v') for f in raw_factors}
         home_o = odds.get(F_HOME)
         away_o = odds.get(F_AWAY)
         if not home_o or not away_o: continue
@@ -175,6 +182,9 @@ def fetch_real_today(sports=None, hours=24, max_per_sport=10):
         by_sport.setdefault(key, 0)
         if by_sport[key] >= max_per_sport: continue
         by_sport[key] += 1
+        total_over, total_under, total_line = extract_total_market(
+            raw_factors, _PREFERRED_TOTAL_LINE.get(sport_id, 2.5)
+        )
         result.append({
             'id': e['id'],
             'sport': sports.get(sport_id, 'sport'),
@@ -185,6 +195,9 @@ def fetch_real_today(sports=None, hours=24, max_per_sport=10):
             'odds_home': home_o,
             'odds_draw': odds.get(F_DRAW),
             'odds_away': away_o,
+            'odds_total_over': total_over,
+            'odds_total_under': total_under,
+            'total_line': total_line,
         })
     result.sort(key=lambda x: x['start_ts'])
     return result
