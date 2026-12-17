@@ -92,6 +92,8 @@ def totals_time_keyboard(sport):
 
 def totals_result_keyboard(sport, hours):
     return {"inline_keyboard": [
+        [{"text": "\u26a1 \u042d\u043a\u0441\u043f\u0440\u0435\u0441\u0441 \u043d\u0430 \u0442\u043e\u0442\u0430\u043b",
+          "callback_data": f"live_express_total:{sport}:{hours}"}],
         [{"text": "\u23f1 \u0414\u0440\u0443\u0433\u043e\u0435 \u043e\u043a\u043d\u043e",
           "callback_data": f"totals_sport:{sport}"}],
         [{"text": "\u2b05\ufe0f \u041a \u0441\u043f\u043e\u0440\u0442\u0430\u043c",
@@ -116,6 +118,17 @@ def result_keyboard(sport, hours):
           "callback_data": f"live_express:{sport}:{hours}"}],
         [{"text": "\u2b05\ufe0f \u041a \u0432\u0440\u0435\u043c\u0435\u043d\u0438",
           "callback_data": f"live_sport:{sport}"}],
+    ]}
+
+
+def express_choice_keyboard(sport, hours):
+    return {"inline_keyboard": [
+        [{"text": "\U0001F3C6 \u041d\u0430 \u043f\u043e\u0431\u0435\u0434\u0443",
+          "callback_data": f"live_express_win:{sport}:{hours}"},
+         {"text": "\U0001F3AF \u041d\u0430 \u0442\u043e\u0442\u0430\u043b",
+          "callback_data": f"live_express_total:{sport}:{hours}"}],
+        [{"text": "\u2b05\ufe0f \u041a \u043c\u0430\u0442\u0447\u0430\u043c",
+          "callback_data": f"live_run:{sport}:{hours}"}],
     ]}
 
 
@@ -225,18 +238,52 @@ def format_totals_matches(events, sport, hours):
     return "\n".join(lines)
 
 
-def build_express(events, sport, hours):
+def build_express(events, sport, hours, market="win"):
+    """Build 3-leg express.
+
+    market="win" picks the favourite (lower odds) in П1/П2.
+    market="total" picks the favourite side (lower odds) in ТБ/ТМ.
+    """
+    is_total = str(market or "win").lower() in ("total", "totals")
     scored = []
     for e in events:
-        oh = e.get("odds_home")
-        oa = e.get("odds_away")
-        if not oh or not oa:
-            continue
-        try:
-            implied = 1/float(oh) + 1/float(oa)
-        except (ZeroDivisionError, TypeError, ValueError):
-            continue
-        scored.append((implied, e))
+        if is_total:
+            oh = e.get("odds_total_over")
+            oa = e.get("odds_total_under")
+            line = e.get("total_line")
+            if oh is None or oa is None or line is None:
+                continue
+            try:
+                oh = float(oh)
+                oa = float(oa)
+                line = float(line)
+                implied = 1/oh + 1/oa
+            except (ZeroDivisionError, TypeError, ValueError):
+                continue
+            if oh < oa:
+                side = f"\u0442\u043e\u0442\u0430\u043b \u0431\u043e\u043b\u044c\u0448\u0435 {_fmt_num(line)}"
+                odds = oh
+            else:
+                side = f"\u0442\u043e\u0442\u0430\u043b \u043c\u0435\u043d\u044c\u0448\u0435 {_fmt_num(line)}"
+                odds = oa
+        else:
+            oh = e.get("odds_home")
+            oa = e.get("odds_away")
+            if not oh or not oa:
+                continue
+            try:
+                oh = float(oh)
+                oa = float(oa)
+                implied = 1/oh + 1/oa
+            except (ZeroDivisionError, TypeError, ValueError):
+                continue
+            if oh < oa:
+                side = f"\u043f\u043e\u0431\u0435\u0434\u0430 {e['home']}"
+                odds = oh
+            else:
+                side = f"\u043f\u043e\u0431\u0435\u0434\u0430 {e['away']}"
+                odds = oa
+        scored.append((implied, e, side, odds))
     if len(scored) < 2:
         return None
     scored.sort(key=lambda x: x[0])
@@ -245,26 +292,19 @@ def build_express(events, sport, hours):
     if sport == "all":
         seen = set()
         filtered = []
-        for _, e in scored:
+        for item in scored:
+            e = item[1]
             sp = e.get("_sport", "?")
             if sp in seen:
                 continue
             seen.add(sp)
-            filtered.append((_, e))
+            filtered.append(item)
             if len(filtered) >= 3:
                 break
         scored = filtered
 
     legs = []
-    for _, e in scored[:3]:
-        oh = float(e["odds_home"])
-        oa = float(e["odds_away"])
-        if oh < oa:
-            side = f"\u043f\u043e\u0431\u0435\u0434\u0430 {e['home']}"
-            odds = oh
-        else:
-            side = f"\u043f\u043e\u0431\u0435\u0434\u0430 {e['away']}"
-            odds = oa
+    for _, e, side, odds in scored[:3]:
         ts = e.get("start_ts", 0)
         dt = datetime.fromtimestamp(ts, tz=MSK) if ts else None
         time_str = f"{dt:%d.%m %H:%M}" if dt else "?"
@@ -279,7 +319,8 @@ def build_express(events, sport, hours):
     for leg in legs:
         total *= leg["odds"]
     label = "мульти-спорт" if sport == "all" else sport
-    lines = [f"\U0001F3AF <b>\u042d\u041a\u0421\u041f\u0420\u0415\u0421\u0421 ({label}, {hours} \u0447)</b>\n"]
+    title = "ЭКСПРЕСС НА ТОТАЛ" if is_total else "ЭКСПРЕСС"
+    lines = [f"\U0001F3AF <b>{title} ({label}, {hours} \u0447)</b>\n"]
     for i, leg in enumerate(legs, 1):
         lines.append(f"{i}. <b>{leg['event']}</b> ({leg['kickoff']})")
         lines.append(f"   \u2014 {leg['outcome']}")

@@ -2424,11 +2424,26 @@ def _handle_callback(cb):
             hours = int(hours_s)
         except Exception:
             return
-        from live_menu import fetch_matches, build_express
-        events = fetch_matches(sport, hours)
-        reply = build_express(events, sport, hours)
+        from live_menu import express_choice_keyboard
+        send_message(chat_id,
+            "\u26a1 <b>\u0412\u044b\u0431\u0435\u0440\u0438 \u0442\u0438\u043f \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441\u0430</b>",
+            reply_markup=express_choice_keyboard(sport, hours))
+        return
+    if data.startswith(("live_express_win:", "live_express_total:")):
+        try:
+            prefix, sport, hours_s = data.split(":")
+            hours = int(hours_s)
+        except Exception:
+            return
+        market = "total" if prefix == "live_express_total" else "win"
+        from live_menu import fetch_matches, fetch_totals_matches, build_express
+        events = fetch_totals_matches(sport, hours) if market == "total" else fetch_matches(sport, hours)
+        reply = build_express(events, sport, hours, market=market)
         if not reply:
-            reply = "\u26a0\ufe0f \u041d\u0435 \u0434\u043e\u0441\u0442\u0430\u0442\u043e\u0447\u043d\u043e \u043c\u0430\u0442\u0447\u0435\u0439 \u0441 \u043a\u044d\u0444\u0430\u043c\u0438 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441\u0430."
+            if market == "total":
+                reply = "\u26a0\ufe0f \u041d\u0435\u0434\u043e\u0441\u0442\u0430\u0442\u043e\u0447\u043d\u043e \u043c\u0430\u0442\u0447\u0435\u0439 \u0441 \u0442\u043e\u0442\u0430\u043b\u0430\u043c\u0438 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441\u0430."
+            else:
+                reply = "\u26a0\ufe0f \u041d\u0435\u0434\u043e\u0441\u0442\u0430\u0442\u043e\u0447\u043d\u043e \u043c\u0430\u0442\u0447\u0435\u0439 \u0441 \u043a\u044d\u0444\u0430\u043c\u0438 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441\u0430."
         send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
         return
 

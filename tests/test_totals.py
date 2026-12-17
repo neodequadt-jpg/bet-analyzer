@@ -338,3 +338,94 @@ class TestLiveTotalsSourceAndMenu(unittest.TestCase):
         kb = calls[1][1]["reply_markup"]
         cbs = [b["callback_data"] for row in kb["inline_keyboard"] for b in row]
         self.assertIn("totals_sport:football", cbs)
+
+
+class TestLiveExpressChoice(unittest.TestCase):
+    def _event(self, i, over=1.9, under=1.9, line=2.5):
+        return {
+            "home": f"H{i}", "away": f"A{i}", "start_ts": 1700000000 + i * 3600,
+            "odds_home": 1.7 + i * 0.1, "odds_away": 2.2 - i * 0.05,
+            "odds_total_over": over, "odds_total_under": under,
+            "total_line": line, "league": "L",
+        }
+
+    def test_build_express_win_default(self):
+        import live_menu
+        events = [self._event(1), self._event(2), self._event(3)]
+        text = live_menu.build_express(events, "football", 24)
+        self.assertIn("ЭКСПРЕСС", text)
+        self.assertIn("победа", text)
+        self.assertNotIn("тотал", text.lower().split("не value")[0])
+
+    def test_build_express_total_market(self):
+        import live_menu
+        events = [
+            self._event(1, over=1.75, under=2.05, line=2.5),
+            self._event(2, over=2.1, under=1.72, line=3.5),
+            self._event(3, over=1.8, under=2.0, line=2.5),
+        ]
+        text = live_menu.build_express(events, "football", 24, market="total")
+        self.assertIn("ЭКСПРЕСС НА ТОТАЛ", text)
+        self.assertIn("тотал больше 2.5", text)
+        self.assertIn("тотал меньше 3.5", text)
+
+    def test_build_express_total_needs_totals(self):
+        import live_menu
+        events = [
+            {"home": "A", "away": "B", "start_ts": 1, "odds_home": 1.8, "odds_away": 2.0},
+            {"home": "C", "away": "D", "start_ts": 2, "odds_home": 1.9, "odds_away": 1.9},
+        ]
+        self.assertIsNone(live_menu.build_express(events, "football", 24, market="total"))
+
+    def test_express_choice_keyboard(self):
+        import live_menu
+        kb = live_menu.express_choice_keyboard("football", 24)
+        cbs = [b["callback_data"] for row in kb["inline_keyboard"] for b in row]
+        self.assertIn("live_express_win:football:24", cbs)
+        self.assertIn("live_express_total:football:24", cbs)
+        self.assertIn("live_run:football:24", cbs)
+
+    def test_live_express_callback_shows_choice(self):
+        import tg_bot
+        from unittest import mock
+        calls = []
+        def fake_post(method, json_data=None, timeout=None):
+            calls.append((method, json_data))
+            return {"ok": True}
+        with mock.patch.object(tg_bot, "tg_post", fake_post), \
+             mock.patch.object(tg_bot, "TG_ADMIN_IDS", set()), \
+             mock.patch.object(tg_bot, "is_premium", lambda cid: True), \
+             mock.patch.object(tg_bot, "_rate_check_and_warn", lambda cid: True):
+            tg_bot._handle_callback({
+                "id": "cb1", "data": "live_express:football:24",
+                "message": {"chat": {"id": 42}},
+            })
+        self.assertEqual([m for m, _ in calls], ["answerCallbackQuery", "sendMessage"])
+        kb = calls[1][1]["reply_markup"]
+        cbs = [b["callback_data"] for row in kb["inline_keyboard"] for b in row]
+        self.assertIn("live_express_win:football:24", cbs)
+        self.assertIn("live_express_total:football:24", cbs)
+
+    def test_live_express_total_callback_builds_total(self):
+        import tg_bot
+        from unittest import mock
+        calls = []
+        events = [self._event(1, over=1.75, under=2.05, line=2.5),
+                  self._event(2, over=2.1, under=1.72, line=3.5),
+                  self._event(3, over=1.8, under=2.0, line=2.5)]
+        def fake_post(method, json_data=None, timeout=None):
+            calls.append((method, json_data))
+            return {"ok": True}
+        import live_menu
+        with mock.patch.object(tg_bot, "tg_post", fake_post), \
+             mock.patch.object(tg_bot, "TG_ADMIN_IDS", set()), \
+             mock.patch.object(tg_bot, "is_premium", lambda cid: True), \
+             mock.patch.object(tg_bot, "_rate_check_and_warn", lambda cid: True), \
+             mock.patch.object(live_menu, "fetch_totals_matches", return_value=events):
+            tg_bot._handle_callback({
+                "id": "cb2", "data": "live_express_total:football:24",
+                "message": {"chat": {"id": 42}},
+            })
+        msg = calls[1][1]["text"]
+        self.assertIn("ЭКСПРЕСС НА ТОТАЛ", msg)
+        self.assertIn("тотал", msg.lower())
