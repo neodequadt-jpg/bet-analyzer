@@ -42,6 +42,7 @@ from bookmakers.normalizer import merge
 from market.consensus import evaluate_event
 from scoring.ev import evaluate_value
 from scoring.quality import filter_value_bets
+from scoring.arb import find_arbitrage, format_arbitrage, filter_new_arbs
 from ai.express_builder import ExpressBuilder
 from ai.analyst import ValueBetAnalyst
 from pathlib import Path
@@ -152,6 +153,7 @@ _I18N = {
         "sec_other": "<b>Прочее</b>\n",
         "d_value": "value bets с EV",
         "d_signals": "топ-5 сигналов + Kelly",
+        "d_arb": "арбитражные вилки (surebet)",
         "d_express": "AI-экспресс",
         "d_report": "AI-отчёт на лучший бет",
         "d_live": "матчи (tt/football/hockey/tennis/esports)",
@@ -204,6 +206,7 @@ _I18N = {
         "sec_other": "<b>Other</b>\n",
         "d_value": "value bets with EV",
         "d_signals": "top-5 signals + Kelly",
+        "d_arb": "arbitrage surebets",
         "d_express": "AI express",
         "d_report": "AI report on top bet",
         "d_live": "matches (tt/football/hockey/tennis/esports)",
@@ -278,6 +281,7 @@ WELCOME_TEXT = (
     "\U0001F517 <b>Аналитика</b>\n"
     "/value — value bets с EV\n"
     "/signals — топ-5 сигналов + Kelly\n"
+    "/arb — арбитражные вилки (surebet)\n"
     "/express — AI-экспресс\n"
     "/report — AI-отчёт на лучший бет\n\n"
     "\U0001F3D8 <b>Live</b>\n"
@@ -364,6 +368,7 @@ def get_welcome_text(chat_id) -> str:
         "\U0001F517 <b>", _t(chat_id, "sec_analytics"), "</b>\n",
         "/value — ", _t(chat_id, "d_value"), "\n",
         "/signals — ", _t(chat_id, "d_signals"), "\n",
+        "/arb — ", _t(chat_id, "d_arb"), "\n",
         "/express — ", _t(chat_id, "d_express"), "\n",
         "/report — ", _t(chat_id, "d_report"), "\n\n",
         "\U0001F3D8 <b>", _t(chat_id, "sec_live"), "</b>\n",
@@ -1331,6 +1336,30 @@ def cmd_totals(argv: list[str], chat_id=None) -> str:
     return "\n".join(lines)
 
 
+def cmd_arb(argv: list[str] | None = None) -> str:
+    """/arb [bank] — find arbitrage/surebet opportunities across bookmakers."""
+    argv = argv or []
+    bank = 10000.0
+    if argv:
+        try:
+            bank = float(str(argv[0]).replace(",", "."))
+        except ValueError:
+            bank = 10000.0
+    bank = max(100.0, min(bank, 10_000_000.0))
+
+    results = build_pipeline()
+    arbs = find_arbitrage(results, bank=bank)
+    fresh = filter_new_arbs(arbs)
+
+    if not arbs:
+        return format_arbitrage([], bank=bank, title="Арбитраж (surebet)")
+
+    lines = [format_arbitrage(arbs, bank=bank, title="Арбитраж (surebet)")]
+    lines.append("")
+    lines.append(f"Новых с прошлого проверки: <b>{len(fresh)}</b> из {len(arbs)}.")
+    return "\n".join(lines)
+
+
 def cmd_value() -> tuple[str, dict]:
     t0 = time.time()
     results = build_pipeline()
@@ -1829,14 +1858,14 @@ def is_premium(chat_id: int) -> bool:
 
 
 # Commands that require premium subscription
-_PREMIUM_COMMANDS = {"/value", "/signals", "/plan", "/plan_go", "/express", "/report"}
+_PREMIUM_COMMANDS = {"/value", "/signals", "/plan", "/plan_go", "/express", "/report", "/arb"}
 
 
 def _premium_gate(command: str, chat_id: int) -> str | None:
     """Return None if command is allowed, or a rejection message if premium required.
 
     Free commands: /start, /help, /subscribe, /bonuses, /stats, /backtest, /live, /totals, /mma, /status, /bookmakers, /lay, /whoami
-    Premium commands: /value, /signals, /plan, /plan_go, /express, /report
+    Premium commands: /value, /signals, /plan, /plan_go, /express, /report, /arb
     """
     cmd = command.split()[0].split("@")[0].lower()
     if cmd not in _PREMIUM_COMMANDS:
@@ -1846,7 +1875,7 @@ def _premium_gate(command: str, chat_id: int) -> str | None:
     return (
         "🔒 Это функция <b>Premium</b>\n\n"
         "Бесплатно: /bonuses, /stats, /live, /totals, /backtest\n"
-        "Premium: /value, /signals, /plan, /express\n\n"
+        "Premium: /value, /signals, /arb, /plan, /express\n\n"
         "Подпишись: /subscribe"
     )
 
@@ -2686,6 +2715,10 @@ def _handle_callback(cb):
         text, kb = cmd_value()
         send_message(_LAST_CHAT_ID, text, reply_markup=kb)
         return ""
+    if command == "/arb" or command.startswith("/arb "):
+        reply = cmd_arb(data.split()[1:])
+        send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
+        return
     if command == "/signals":
         reply = cmd_signals()
         send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
@@ -2698,6 +2731,8 @@ def _handle_callback(cb):
         _LAST_LIVE_ARGV = data.split()[1:]
     if command == "/totals":
         _LAST_TOTALS_ARGV = data.split()[1:]
+    if command == "/arb":
+        pass
     try:
         reply = dispatch(command)
     except Exception as e:
@@ -2824,6 +2859,7 @@ def _set_bot_menu() -> None:
         ("help", "Помощь / Help"),
         ("value", "Value bets с EV"),
         ("signals", "Топ-5 сигналов + Kelly"),
+        ("arb", "Арбитраж (вилки)"),
         ("express", "AI-экспресс"),
         ("live", "Ближайшие матчи"),
         ("totals", "Тоталы ТБ/ТМ"),
