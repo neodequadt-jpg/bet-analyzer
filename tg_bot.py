@@ -13,7 +13,9 @@ Uses ONLY requests + stdlib (no aiogram / telebot / asyncio / threading).
 
 import html
 import json
+import mimetypes
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -96,6 +98,9 @@ CHAT_SYSTEM_PROMPT = _PROMPT_PATH.read_text(encoding="utf-8") if _PROMPT_PATH.ex
 OMNI_CHAT_URL = "http://127.0.0.1:20128/v1/chat/completions"
 OMNI_CHAT_MODEL = "bet-edge-primary"
 OMNI_CHAT_MODEL_FREE = "bet-edge-free"
+OMNI_TRANSCRIBE_URL = os.environ.get("OMNI_TRANSCRIBE_URL", "http://127.0.0.1:20128/v1/audio/transcriptions")
+OMNI_TRANSCRIBE_MODEL = os.environ.get("OMNI_TRANSCRIBE_MODEL", "whisper-1")
+WHISPER_LOCAL_MODEL = os.environ.get("WHISPER_LOCAL_MODEL", "base")
 OMNI_KEY = os.environ.get("OMNI_KEY", "")
 CHAT_HISTORY = {}
 CHAT_HISTORY_MAX = 12
@@ -504,6 +509,150 @@ def send_message(chat_id, text, parse_mode="HTML", reply_markup=None, retries=3)
                 if attempt == retries - 1:
                     raise
                 time.sleep(1.5 * (2 ** attempt))
+
+
+def _tg_download_file(file_id: str) -> tuple[bytes, str]:
+    """Download a Telegram file by file_id. Returns (bytes, filename)."""
+    data = tg_get("getFile", {"file_id": file_id})
+    file_path = ((data.get("result") or {}).get("file_path") or "").strip()
+    if not file_path:
+        raise RuntimeError("Telegram file_path missing")
+    url = f"{TG_API_BASE.rstrip('/')}/file/bot{BOT_TOKEN}/{file_path}"
+    r = requests.get(url, timeout=60, proxies=TG_PROXIES)
+    r.raise_for_status()
+    name = os.path.basename(file_path) or "voice.ogg"
+    return r.content, name
+
+
+def _convert_audio_for_transcription(file_bytes: bytes, filename: str) -> tuple[bytes, str]:
+    """Convert Telegram voice/audio to wav for broader STT compatibility."""
+    ext = os.path.splitext(filename or "")[1].lower() or ".ogg"
+    src_suffix = ext if len(ext) <= 5 else ".bin"
+    src = dst = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=src_suffix) as f:
+            f.write(file_bytes)
+            src = f.name
+        dst = src + ".wav"
+        cmd = [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-i", src, "-ar", "16000", "-ac", "1", dst,
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if proc.returncode == 0 and os.path.exists(dst) and os.path.getsize(dst) > 0:
+            return Path(dst).read_bytes(), "voice.wav"
+    except Exception:
+        pass
+    finally:
+        for p in (src, dst):
+            if p and os.path.exists(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+    return file_bytes, filename or "voice.ogg"
+
+
+_LOCAL_WHISPER_MODEL = None
+
+
+def _get_local_whisper_model():
+    global _LOCAL_WHISPER_MODEL
+    if _LOCAL_WHISPER_MODEL is None:
+        from faster_whisper import WhisperModel
+        _LOCAL_WHISPER_MODEL = WhisperModel(WHISPER_LOCAL_MODEL, device="cpu", compute_type="int8")
+    return _LOCAL_WHISPER_MODEL
+
+
+def _transcribe_audio_local(file_bytes: bytes, filename: str = "voice.ogg") -> str:
+    """Local STT fallback via faster-whisper (if installed)."""
+    file_bytes, filename = _convert_audio_for_transcription(file_bytes, filename)
+    suffix = os.path.splitext(filename or "")[1] or ".wav"
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
+            f.write(file_bytes)
+            tmp = f.name
+        model = _get_local_whisper_model()
+        segments, _info = model.transcribe(tmp, language="ru", vad_filter=True)
+        text = " ".join((seg.text or "").strip() for seg in segments).strip()
+        if not text:
+            raise RuntimeError("empty transcription")
+        return text
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def transcribe_audio(file_bytes: bytes, filename: str = "voice.ogg") -> str:
+    """Transcribe audio via OmniRoute/OpenAI-compatible STT endpoint, then local fallback."""
+    last_err = None
+
+    # 1) Remote STT via OmniRoute (if key configured)
+    if OMNI_KEY:
+        remote_bytes, remote_name = _convert_audio_for_transcription(file_bytes, filename)
+        if not os.path.splitext(remote_name)[1]:
+            remote_name += ".ogg"
+        mime = mimetypes.guess_type(remote_name)[0] or "application/octet-stream"
+        files = {"file": (remote_name, remote_bytes, mime)}
+        models = [OMNI_TRANSCRIBE_MODEL]
+        for fallback in ("groq/whisper-large-v3-turbo", "whisper-large-v3", "whisper-1"):
+            if fallback not in models:
+                models.append(fallback)
+        for model in models:
+            data = {"model": model, "language": "ru"}
+            try:
+                r = requests.post(
+                    OMNI_TRANSCRIBE_URL,
+                    headers={"Authorization": f"Bearer {OMNI_KEY}"},
+                    data=data,
+                    files=files,
+                    timeout=90,
+                )
+            except Exception as e:
+                last_err = e
+                continue
+            if r.status_code >= 400:
+                last_err = RuntimeError(f"transcribe HTTP {r.status_code}: {r.text[:200]}")
+                continue
+            try:
+                payload = r.json()
+            except Exception as e:
+                last_err = e
+                continue
+            text = (payload.get("text") or "").strip()
+            if text:
+                return text
+            last_err = RuntimeError("empty transcription")
+
+    # 2) Local fallback (works without STT provider keys)
+    try:
+        return _transcribe_audio_local(file_bytes, filename)
+    except Exception as e:
+        if last_err is not None:
+            raise RuntimeError(
+                f"transcription failed: {_sanitize_error(last_err)[:200]}; local: {_sanitize_error(e)[:200]}"
+            )
+        raise RuntimeError(f"transcription failed: {_sanitize_error(e)[:300]}")
+
+
+def _extract_voice_file_id(message: dict) -> str | None:
+    """Return Telegram file_id for voice/audio/video_note message."""
+    for key in ("voice", "audio", "video_note"):
+        part = message.get(key) or {}
+        fid = part.get("file_id")
+        if fid:
+            return str(fid)
+    # Some clients send voice as document/ogg
+    doc = message.get("document") or {}
+    mime = str(doc.get("mime_type") or "").lower()
+    name = str(doc.get("file_name") or "").lower()
+    if doc.get("file_id") and (mime.startswith("audio/") or mime == "video/ogg" or name.endswith((".ogg", ".oga", ".mp3", ".wav", ".m4a"))):
+        return str(doc["file_id"])
+    return None
 
 
 def _human_outcome(outcome, home, away) -> str:
@@ -2571,8 +2720,24 @@ def handle(update):
     if not _rate_check_and_warn(chat_id):
         return
     text = text_raw
-    if not text:
+    voice_file_id = _extract_voice_file_id(message) if not text else None
+    if not text and not voice_file_id:
         return
+    if voice_file_id and not text:
+        try:
+            audio_bytes, filename = _tg_download_file(voice_file_id)
+            text = transcribe_audio(audio_bytes, filename)
+        except Exception as e:
+            send_message(chat_id,
+                         "\u26a0\ufe0f Не удалось распознать голосовое сообщение: "
+                         + esc(_sanitize_error(e))[:300])
+            return
+        text = (text or "").strip()
+        if not text:
+            send_message(chat_id, "\u26a0\ufe0f Голосовое сообщение распознано пустым.")
+            return
+        # Optional: show recognized text? keep it compact and safe.
+        # send_message(chat_id, "🎤 " + esc(text[:1000]))
     command = text.split()[0].split("@")[0].lower()
     # --- AI chat extensions ---
     if command == "/daily":

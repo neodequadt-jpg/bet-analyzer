@@ -525,5 +525,26 @@ class TestSignals(unittest.TestCase):
         out = tg_bot.cmd_signals()
         events = re.findall(r"<b>\d+\. ([^<]+)</b>", out)
         self.assertEqual(len(events), len(set(events)), f"duplicate events: {events}")
+
+class TestVoiceMessage(unittest.TestCase):
+    def test_handle_voice_message_transcribes_and_replies(self):
+        calls = []
+        def fake_post(method, json_data=None, timeout=None):
+            calls.append((method, json_data))
+            return {"ok": True}
+        with mock.patch.object(tg_bot, "tg_post", fake_post), \
+             mock.patch.object(tg_bot, "TG_ADMIN_IDS", set()), \
+             mock.patch.object(tg_bot, "_rate_check_and_warn", lambda cid: True), \
+             mock.patch.object(tg_bot, "_tg_download_file", lambda fid: (b"ogg", "voice.ogg")), \
+             mock.patch.object(tg_bot, "transcribe_audio", lambda b, name: "какой экспресс на футбол"), \
+             mock.patch.object(tg_bot, "ai_chat", lambda cid, text: "ответ:" + text):
+            tg_bot.handle({"message": {"chat": {"id": 42}, "voice": {"file_id": "f1"}}})
+        msgs = [p for m, p in calls if m == "sendMessage"]
+        self.assertTrue(any("ответ:какой экспресс на футбол" in (p.get("text") or "") for p in msgs))
+
+    def test_extract_voice_file_id_variants(self):
+        self.assertEqual(tg_bot._extract_voice_file_id({"voice": {"file_id": "v1"}}), "v1")
+        self.assertEqual(tg_bot._extract_voice_file_id({"document": {"file_id": "d1", "mime_type": "audio/ogg"}}), "d1")
+        self.assertIsNone(tg_bot._extract_voice_file_id({"text": "hi"}))
 if __name__ == "__main__":
     unittest.main(verbosity=2)

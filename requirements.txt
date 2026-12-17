@@ -7,3 +7,4 @@ playwright
 
 # Tests
 pytest
+faster-whisper>=1.0.0
