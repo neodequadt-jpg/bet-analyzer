@@ -12,7 +12,7 @@ import requests
 
 
 OMNI_URL = "http://127.0.0.1:20128/v1/chat/completions"
-MODEL = "openrouter/openai/gpt-4o-mini"
+MODEL = (os.environ.get("OMNI_MODEL") or "bet-edge-primary").strip()
 
 
 class BettingAI:

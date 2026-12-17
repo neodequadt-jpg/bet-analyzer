@@ -126,7 +126,7 @@ def test_get_updates_short_poll(monkeypatch):
 
     assert updates == []
     # timeout must be short (1s long-poll), not the old 25s.
-    mock_get.assert_called_once_with("getUpdates", {"timeout": 1})
+    mock_get.assert_called_once_with("getUpdates", {"timeout": 1}, timeout=5)
 
 
 def test_send_message_retry(monkeypatch):
@@ -193,7 +193,7 @@ def test_get_updates_internal_retry(monkeypatch):
     monkeypatch.setattr(tg_bot.time, "sleep", lambda _s: None)
     calls = {"n": 0}
 
-    def fake_get(method, params=None):
+    def fake_get(method, params=None, timeout=None):
         calls["n"] += 1
         if calls["n"] < 2:
             raise RuntimeError("502 Bad Gateway")
@@ -210,7 +210,7 @@ def test_get_updates_retries_exhausted(monkeypatch):
     monkeypatch.setattr(tg_bot.time, "sleep", lambda _s: None)
     calls = {"n": 0}
 
-    def fake_get(method, params=None):
+    def fake_get(method, params=None, timeout=None):
         calls["n"] += 1
         raise RuntimeError("502 Bad Gateway")
 
@@ -307,3 +307,30 @@ def test_build_handles_non_json_content(monkeypatch):
 
     assert isinstance(result, dict)
     assert "non-JSON" in result.get("reason", "")
+
+
+def test_build_handles_legs_not_list(monkeypatch):
+    """Provider drift: 'legs' is not a list (e.g. int) → normalized to empty list."""
+    from ai.express_builder import ExpressBuilder
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        class R:
+            status_code = 200
+            def json(self):
+                return {"choices": [{"message": {"content": "{\"legs\": 2, \"parlay\": []}"}}]}
+        return R()
+
+    monkeypatch.setattr("ai.express_builder.requests.post", fake_post)
+
+    vb = [
+        {"event_id": "match_1", "outcome": "away", "bookmaker": "X", "odds": 2.1,
+         "ev": 0.05, "confidence": 0.8, "trust_score": 0.8, "deal_score": 60},
+        {"event_id": "match_2", "outcome": "draw", "bookmaker": "Y", "odds": 3.0,
+         "ev": 0.04, "confidence": 0.8, "trust_score": 0.8, "deal_score": 60},
+    ]
+    b = ExpressBuilder()
+    result = b.build(vb, {"match_1": {"home": "A", "away": "B"}, "match_2": {"home": "C", "away": "D"}})
+
+    assert isinstance(result, dict)
+    assert result["legs"] == []
+    assert "invalid legs" in result.get("reason", "")

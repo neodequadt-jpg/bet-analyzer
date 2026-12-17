@@ -6,8 +6,9 @@ Uses ONLY requests + stdlib (no aiogram / telebot / asyncio / threading).
 
 - BOT_TOKEN from env (empty -> message + exit(1) in main()).
 - Optional chat whitelist via TG_ADMIN_ID.
-- Telegram API calls use requests default behavior (system env proxies are
-  respected, nothing is bypassed); local OmniRoute goes via no_proxy.
+- Telegram API calls go through explicit TG_PROXY (default
+  socks5h://127.0.0.1:9050, Tor); other APIs use trust_env=False/direct calls;
+  local OmniRoute stays on 127.0.0.1.
 """
 
 import html
@@ -76,6 +77,11 @@ TG_ADMIN_ID = next(iter(TG_ADMIN_IDS)) if len(TG_ADMIN_IDS) == 1 else None
 
 START_TIME = time.time()
 HTTP_TIMEOUT = 25
+
+# Telegram via Tor SOCKS5 (opera-proxy/workers.dev dead); other APIs stay direct.
+TG_PROXY = os.environ.get("TG_PROXY") or "socks5h://127.0.0.1:9050"
+TG_PROXIES = {"http": TG_PROXY, "https": TG_PROXY}
+
 MAX_MESSAGE_LEN = 4000
 
 # Resilience: long-poll getUpdates(timeout=25) dies on a flapping proxy,
@@ -374,9 +380,9 @@ def esc(text) -> str:
     return html.escape(str(text))
 
 
-def tg_get(method, params=None) -> dict:
+def tg_get(method, params=None, timeout=None) -> dict:
     url = API_BASE + "/" + method
-    r = requests.get(url, params=params, timeout=HTTP_TIMEOUT)
+    r = requests.get(url, params=params, timeout=timeout or HTTP_TIMEOUT, proxies=TG_PROXIES)
     r.raise_for_status()
     data = r.json()
     if not data.get("ok"):
@@ -386,7 +392,7 @@ def tg_get(method, params=None) -> dict:
 
 def tg_post(method, json_data=None, timeout=None) -> dict:
     url = API_BASE + "/" + method
-    r = requests.post(url, json=json_data or {}, timeout=timeout or HTTP_TIMEOUT)
+    r = requests.post(url, json=json_data or {}, timeout=timeout or HTTP_TIMEOUT, proxies=TG_PROXIES)
     if not r.ok:
         logging.error("tg %s failed: %s %s | body=%s",
                       method, r.status_code, r.reason, r.text[:500])
@@ -397,7 +403,7 @@ def tg_post(method, json_data=None, timeout=None) -> dict:
     return data
 
 
-def get_updates(offset=None, timeout=1, retries=3, pause=0.3) -> list:
+def get_updates(offset=None, timeout=1, retries=4, pause=0.3) -> list:
     """Short-poll with fast internal retries for a flaky proxy.
 
     opera-proxy randomly times out ~30% of requests (observed). Retry up to
@@ -410,7 +416,7 @@ def get_updates(offset=None, timeout=1, retries=3, pause=0.3) -> list:
     last_err = None
     for attempt in range(retries + 1):
         try:
-            data = tg_get("getUpdates", params)
+            data = tg_get("getUpdates", params, timeout=5)
             return data.get("result") or []
         except Exception as e:
             last_err = e

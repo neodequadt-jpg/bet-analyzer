@@ -7,7 +7,7 @@ import requests
 from ai.express_prompt import EXPRESS_SYSTEM_PROMPT, EXPRESS_CONSENSUS_PROMPT
 
 OMNI_URL = "http://127.0.0.1:20128/v1/chat/completions"
-MODEL = "openrouter/openai/gpt-4o-mini"
+MODEL = (os.environ.get("OMNI_MODEL") or "bet-edge-primary").strip()
 MIN_EV = 0.03
 MIN_CONFIDENCE = 0.6
 MIN_TRUST_SCORE = 0.7
@@ -20,6 +20,30 @@ class ExpressBuilder:
             raise RuntimeError("OMNI_KEY not set (and no explicit api_key passed)")
         self.model = model
         self.timeout = timeout
+
+    @staticmethod
+    def _normalize_result(result):
+        """Ensure AI result has a list of usable legs (models may drift schema)."""
+        if not isinstance(result, dict):
+            return {"legs": [], "reason": "AI returned invalid response"}
+        legs = result.get("legs")
+        if not isinstance(legs, list):
+            out = {"legs": [], "reason": "AI returned invalid legs"}
+            if isinstance(result.get("reason"), str):
+                out["reason"] = result["reason"]
+            return out
+        valid = []
+        for leg in legs:
+            if not isinstance(leg, dict):
+                continue
+            if not leg.get("outcome") or not leg.get("odds"):
+                continue
+            valid.append(leg)
+        out = dict(result)
+        out["legs"] = valid
+        if not valid and "reason" not in out:
+            out["reason"] = "AI returned no valid legs"
+        return out
 
     @staticmethod
     def _filter_candidates(value_bets):
@@ -105,21 +129,21 @@ class ExpressBuilder:
 
         if isinstance(raw, dict):
             # Already parsed JSON object
-            return raw
+            return self._normalize_result(raw)
 
         content = str(raw).strip()
         if not content:
             return {"legs": [], "reason": "empty AI response"}
 
         try:
-            return json.loads(content)
+            return self._normalize_result(json.loads(content))
         except json.JSONDecodeError:
             # Try to find a JSON object inside the text
             import re as _re
             m = _re.search(r"\{.*\}", content, _re.DOTALL)
             if m:
                 try:
-                    return json.loads(m.group(0))
+                    return self._normalize_result(json.loads(m.group(0)))
                 except json.JSONDecodeError:
                     pass
             return {"legs": [], "reason": "AI returned non-JSON: " + content[:120]}

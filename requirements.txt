@@ -1,0 +1,9 @@
+# Runtime dependencies (Telegram SOCKS5 proxy requires PySocks, installed via requests[socks])
+requests[socks]
+beautifulsoup4
+understatapi
+sports-skills
+playwright
+
+# Tests
+pytest

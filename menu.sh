@@ -5,7 +5,8 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-APP_DIR="$HOME/BET-ANALYZER"
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+APP_DIR="$SCRIPT_DIR"
 cd "$APP_DIR" || { echo -e "${RED}Папка $APP_DIR не найдена!${NC}"; exit 1; }
 
 if [ ! -f "$HOME/.bet_env" ]; then
@@ -13,14 +14,18 @@ if [ ! -f "$HOME/.bet_env" ]; then
     sleep 2
 fi
 
+tor_running() {
+    ss -ltn 2>/dev/null | grep -q "127.0.0.1:9050"
+}
+
 run_bot_bg() {
     pkill -f '[t]g_bot\.py' 2>/dev/null
     sleep 1
     ( set -a; source "$HOME/.bet_env"; set +a
-      exec env -u all_proxy -u ALL_PROXY \
-        http_proxy=http://127.0.0.1:18080 https_proxy=http://127.0.0.1:18080 \
-        no_proxy="127.0.0.1,localhost,telegram-api-proxy.neodequadt.workers.dev" \
-        nohup .venv/bin/python -u tg_bot.py > data/tg_bot.log 2>&1 & )
+      unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+      export no_proxy="127.0.0.1,localhost" NO_PROXY="127.0.0.1,localhost"
+      export TG_PROXY="${TG_PROXY:-socks5h://127.0.0.1:9050}"
+      nohup .venv/bin/python -u tg_bot.py > data/tg_bot.log 2>&1 & )
     sleep 3
 }
 
@@ -32,27 +37,27 @@ show_status() {
         echo -e "Бот: ${RED}ОСТАНОВЛЕН${NC}"
     fi
 
-    if ss -ltn 2>/dev/null | grep -q "127.0.0.1:18080"; then
-        echo -e "opera-proxy: ${GREEN}АКТИВЕН (127.0.0.1:18080)${NC}"
+    if tor_running; then
+        echo -e "Tor:         ${GREEN}АКТИВЕН (127.0.0.1:9050)${NC}"
     else
-        echo -e "opera-proxy: ${RED}ВЫКЛЮЧЕН / НЕ СЛУШАЕТ${NC}"
+        echo -e "Tor:         ${RED}ВЫКЛЮЧЕН / НЕ СЛУШАЕТ${NC}"
     fi
 
-    if systemctl --user is-active --quiet omniroute; then
-        echo -e "OmniRoute:   ${GREEN}АКТИВЕН${NC}"
+    if ss -ltn 2>/dev/null | grep -q "127.0.0.1:20128"; then
+        echo -e "OmniRoute:   ${GREEN}АКТИВЕН (127.0.0.1:20128)${NC}"
     else
-        echo -e "OmniRoute:   ${RED}ВЫКЛЮЧЕН${NC}"
+        echo -e "OmniRoute:   ${RED}ВЫКЛЮЧЕН / НЕ СЛУШАЕТ${NC}"
     fi
     echo "-----------------------"
 }
 
 while true; do
     clear
-    echo -e "${GREEN}=== ПАНЕЛЬ УПРАВЛЕНИЯ BET-ANALYZER (v2.1) ===${NC}"
+    echo -e "${GREEN}=== ПАНЕЛЬ УПРАВЛЕНИЯ BET-ANALYZER (v2.2) ===${NC}"
     show_status
-    echo "1. 🚀 Запустить (через opera-proxy)"
-    echo "2. 🌐 Запустить (через opera-proxy + OmniRoute)"
-    echo "3. 🚫 Запустить напрямую (без прокси)"
+    echo "1. 🚀 Запустить (Telegram через Tor)"
+    echo "2. 🌐 Запустить (Telegram через Tor + OmniRoute)"
+    echo "3. 🚫 Запустить только бота (без проверки OmniRoute, Telegram через Tor)"
     echo "4. 🛑 Остановить бота"
     echo "5. 📋 Показать логи бота (tail -f)"
     echo "6. 🧪 Запустить тесты (pytest)"
@@ -64,21 +69,30 @@ while true; do
     read -p "Выберите действие: " choice
 
     case $choice in
-        1|2|3)
-            echo -e "${YELLOW}Запуск...${NC}"
-            if [ "$choice" == "1" ] || [ "$choice" == "2" ]; then
-                if ! ss -ltn 2>/dev/null | grep -q "127.0.0.1:18080"; then
-                    pkill -f opera-proxy 2>/dev/null
-                    sleep 2
-                    nohup /snap/opera-proxy/342/opera-proxy > ~/logs/opera-proxy.log 2>&1 &
-                    sleep 8
-                fi
+        1|2)
+            if ! tor_running; then
+                echo -e "${RED}Tor не слушает 127.0.0.1:9050 — Telegram не будет работать.${NC}"
+                echo -e "${YELLOW}Запустите Tor (например: sudo systemctl start tor) и повторите.${NC}"
+                read -p "Нажмите Enter..."
+                continue
             fi
             if [ "$choice" == "2" ]; then
                 if ! systemctl --user is-active --quiet omniroute; then
                     systemctl --user start omniroute
-                    sleep 15
+                    sleep 10
                 fi
+            fi
+            echo -e "${YELLOW}Запуск...${NC}"
+            run_bot_bg
+            echo -e "${GREEN}Готово.${NC}"
+            read -p "Нажмите Enter..."
+            ;;
+        3)
+            echo -e "${YELLOW}Запуск только бота (Telegram через Tor)...${NC}"
+            if ! tor_running; then
+                echo -e "${RED}Tor не слушает 127.0.0.1:9050 — Telegram не будет работать.${NC}"
+                read -p "Нажмите Enter..."
+                continue
             fi
             run_bot_bg
             echo -e "${GREEN}Готово.${NC}"
@@ -117,11 +131,11 @@ while true; do
             echo -e "${RED}АВАРИЙНАЯ ОСТАНОВКА...${NC}"
             pkill -f '[t]g_bot\.py' 2>/dev/null
             systemctl --user stop omniroute 2>/dev/null
-            pkill -f opera-proxy 2>/dev/null
             echo -e "${GREEN}Процессы остановлены.${NC}"; sleep 2
             ;;
         10)
-            .venv/bin/python manage_subs.py
+            ( set -a; source "$HOME/.bet_env"; set +a
+              .venv/bin/python manage_subs.py )
             ;;
 
         0)

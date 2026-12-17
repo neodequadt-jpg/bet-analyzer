@@ -31,7 +31,8 @@ sources (multi-BK) -> consensus (leave-one-out) -> scoring (EV, Kelly) -> value_
 | `/lang` | RU/EN |
 | `/reset`, `/prompt` | AI-чат |
 
-Запуск: `./bot.sh` (использует `BOT_TOKEN` из `.env.bot` + `opera-proxy` на 18080).
+Запуск: `./bot.sh` (использует `BOT_TOKEN` из `.env.bot`). Telegram API идёт
+через SOCKS5 `TG_PROXY` (по умолчанию `socks5h://127.0.0.1:9050`, Tor).
 
 ### MMA submenu
 
@@ -48,8 +49,12 @@ sources (multi-BK) -> consensus (leave-one-out) -> scoring (EV, Kelly) -> value_
 
 ## Setup
 
+    python3 -m venv .venv
+    .venv/bin/pip install -r requirements.txt
     export OMNI_KEY='oma_...'
-    ~/AVITO-PRINTER-V2/.venv/bin/python runner.py hybrid
+    # optional: override AI model/combo (default: bet-edge-primary)
+    export OMNI_MODEL='bet-edge-primary'
+    .venv/bin/python runner.py hybrid
 
 ## Components
 
