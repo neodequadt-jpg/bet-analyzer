@@ -574,11 +574,24 @@ def _transcribe_audio_local(file_bytes: bytes, filename: str = "voice.ogg") -> s
             f.write(file_bytes)
             tmp = f.name
         model = _get_local_whisper_model()
-        segments, _info = model.transcribe(tmp, language="ru", vad_filter=True)
-        text = " ".join((seg.text or "").strip() for seg in segments).strip()
-        if not text:
-            raise RuntimeError("empty transcription")
-        return text
+        attempts = [
+            {"language": "ru", "vad_filter": True},
+            {"language": "ru", "vad_filter": False},
+            {"language": None, "vad_filter": False},
+        ]
+        last_text = ""
+        for opts in attempts:
+            segments, _info = model.transcribe(
+                tmp,
+                language=opts["language"],
+                vad_filter=opts["vad_filter"],
+                beam_size=1,
+            )
+            text = " ".join((seg.text or "").strip() for seg in segments).strip()
+            if text:
+                return text
+            last_text = text
+        raise RuntimeError("empty transcription")
     finally:
         if tmp and os.path.exists(tmp):
             try:
@@ -616,7 +629,11 @@ def transcribe_audio(file_bytes: bytes, filename: str = "voice.ogg") -> str:
                 last_err = e
                 continue
             if r.status_code >= 400:
-                last_err = RuntimeError(f"transcribe HTTP {r.status_code}: {r.text[:200]}")
+                body = r.text[:300]
+                last_err = RuntimeError(f"transcribe HTTP {r.status_code}: {body[:200]}")
+                # No provider creds configured for this model/provider; don't spam other variants.
+                if "No credentials for provider" in body or "Invalid transcription model" in body:
+                    break
                 continue
             try:
                 payload = r.json()
@@ -2728,9 +2745,16 @@ def handle(update):
             audio_bytes, filename = _tg_download_file(voice_file_id)
             text = transcribe_audio(audio_bytes, filename)
         except Exception as e:
-            send_message(chat_id,
-                         "\u26a0\ufe0f Не удалось распознать голосовое сообщение: "
-                         + esc(_sanitize_error(e))[:300])
+            err = esc(_sanitize_error(e))[:300]
+            if "empty transcription" in str(e).lower():
+                send_message(chat_id,
+                             "\u26a0\ufe0f Не удалось распознать речь в голосовом сообщении. "
+                             "Попробуйте записать чуть дольше/чётче.")
+            else:
+                send_message(chat_id,
+                             "\u26a0\ufe0f Не удалось распознать голосовое сообщение. "
+                             "Попробуйте ещё раз или отправьте текстом.\n"
+                             f"<code>{err}</code>")
             return
         text = (text or "").strip()
         if not text:
