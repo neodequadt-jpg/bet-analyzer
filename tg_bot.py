@@ -120,10 +120,14 @@ _I18N = {
         "kb_report": "\U0001F4C4 \u041e\u0442\u0447\u0451\u0442",
         "kb_status": "\u2139\uFE0F \u0421\u0442\u0430\u0442\u0443\u0441",
         "kb_live": "\U0001F3BE Live TT",
+        "kb_totals": "\U0001F3AF Тоталы",
         "kb_lang": "\U0001F310 EN",
         "live_header": "\u26A1 /live {sport} \u2014 \u0431\u043b\u0438\u0436\u0430\u0439\u0448\u0438\u0435 {hours} \u0447",
         "live_empty": "\u041c\u0430\u0442\u0447\u0435\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e \u0432 \u0431\u043b\u0438\u0436\u0430\u0439\u0448\u0438\u0435 {hours} \u0447.",
         "live_usage": "\u0418\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d\u0438\u0435: /live &lt;sport&gt; &lt;hours&gt;\nsport: tt | football | hockey | tennis | esports\nhours: 1..4",
+        "totals_usage": "Использование: /totals &lt;sport&gt; &lt;hours&gt;\nsport: football | hockey | basketball | tennis | tt | volleyball | all\nhours: 1..720",
+        "totals_empty": "Матчей с тоталами не найдено в ближайшие {hours} ч.",
+        "totals_header": "🎯 Тоталы: {sport} — {hours} ч",
         "live_total": "\u0412\u0441\u0435\u0433\u043e: {n} \u043c\u0430\u0442\u0447\u0435\u0439.",
         "live_min_suffix": "\u043c\u0438\u043d",
         "live_msk": "\u041c\u0421\u041a",
@@ -146,6 +150,7 @@ _I18N = {
         "d_express": "AI-экспресс",
         "d_report": "AI-отчёт на лучший бет",
         "d_live": "матчи (tt/football/hockey/tennis/esports)",
+        "d_totals": "матчи с тоталами ТБ/ТМ",
         "d_mma": "UFC / ACA / Fight Nights",
         "d_bonuses": "фрибеты и бонусы БК",
         "d_plan": "one-tap matched betting",
@@ -167,10 +172,14 @@ _I18N = {
         "kb_report": "\U0001F4C4 Report",
         "kb_status": "\u2139\uFE0F Status",
         "kb_live": "\U0001F3BE Live TT",
+        "kb_totals": "\U0001F3AF Totals",
         "kb_lang": "\U0001F310 RU",
         "live_header": "\u26A1 /live {sport} \u2014 next {hours} h",
         "live_empty": "No matches found in the next {hours} h.",
         "live_usage": "Usage: /live &lt;sport&gt; &lt;hours&gt;\nsport: tt | football | hockey | tennis | esports\nhours: 1..4",
+        "totals_usage": "Usage: /totals &lt;sport&gt; &lt;hours&gt;\nsport: football | hockey | basketball | tennis | tt | volleyball | all\nhours: 1..720",
+        "totals_empty": "No matches with totals found in the next {hours} h.",
+        "totals_header": "🎯 Totals: {sport} — {hours} h",
         "live_total": "Total: {n} matches.",
         "live_min_suffix": "min",
         "live_msk": "MSK",
@@ -193,6 +202,7 @@ _I18N = {
         "d_express": "AI express",
         "d_report": "AI report on top bet",
         "d_live": "matches (tt/football/hockey/tennis/esports)",
+        "d_totals": "matches with over/under totals",
         "d_mma": "UFC / ACA / Fight Nights",
         "d_bonuses": "freebets & bonuses",
         "d_plan": "one-tap matched betting",
@@ -253,6 +263,7 @@ def _build_system_prompt(chat_id, base_prompt: str) -> str:
 
 # argv for /live set by handle()/_handle_callback() before dispatch (see D4)
 _LAST_LIVE_ARGV: list = []
+_LAST_TOTALS_ARGV: list = []
 _LAST_PLAN_BONUS: str = ""
 _LAST_PLAN_SIGNALS: list = []
 _LAST_CHAT_ID = None
@@ -266,6 +277,7 @@ WELCOME_TEXT = (
     "/report — AI-отчёт на лучший бет\n\n"
     "\U0001F3D8 <b>Live</b>\n"
     "/live &lt;sport&gt; &lt;h&gt; — матчи (tt/football/hockey/tennis/esports)\n"
+    "/totals &lt;sport&gt; &lt;h&gt; — матчи с тоталами ТБ/ТМ\n"
     "/mma — UFC / ACA / Fight Nights\n\n"
     "\U0001F381 <b>Бонусы &amp; Plan</b>\n"
     "/bonuses — фрибеты и бонусы БК\n"
@@ -291,6 +303,7 @@ _MAIN_KEYBOARD = {
         ],
         [
             {"text": "\U0001F534 Live", "callback_data": "live_sport:root"},
+            {"text": "\U0001F3AF Тоталы", "callback_data": "totals_sport:root"},
             {"text": "\U0001F94A MMA", "callback_data": "/mma"},
             {"text": "\U0001F4CB Сигналы", "callback_data": "/signals"},
         ],
@@ -318,6 +331,7 @@ def get_main_keyboard(chat_id) -> dict:
             ],
             [
                 {"text": "\U0001F534 Live",        "callback_data": "live_sport:root"},
+                {"text": _t(chat_id, "kb_totals"), "callback_data": "totals_sport:root"},
                 {"text": "\U0001F94A MMA",         "callback_data": "/mma"},
                 {"text": _t(chat_id, "kb_signals"), "callback_data": "/signals"},
             ],
@@ -349,6 +363,7 @@ def get_welcome_text(chat_id) -> str:
         "/report — ", _t(chat_id, "d_report"), "\n\n",
         "\U0001F3D8 <b>", _t(chat_id, "sec_live"), "</b>\n",
         "/live &lt;sport&gt; &lt;h&gt; — ", _t(chat_id, "d_live"), "\n",
+        "/totals &lt;sport&gt; &lt;h&gt; — ", _t(chat_id, "d_totals"), "\n",
         "/mma — ", _t(chat_id, "d_mma"), "\n\n",
         "\U0001F381 <b>", _t(chat_id, "sec_bonus"), "</b>\n",
         "/bonuses — ", _t(chat_id, "d_bonuses"), "\n",
@@ -1011,7 +1026,23 @@ _SPORT_NAMES = {
     4: "\u0442\u0435\u043d\u043d\u0438\u0441",
     3088: "\u043d\u0430\u0441\u0442\u043e\u043b\u044c\u043d\u044b\u0439 \u0442\u0435\u043d\u043d\u0438\u0441",
     29086: "\u043a\u0438\u0431\u0435\u0440\u0441\u043f\u043e\u0440\u0442",
+    3: "\u0431\u0430\u0441\u043a\u0435\u0442\u0431\u043e\u043b",
+    9: "\u0432\u043e\u043b\u0435\u0439\u0431\u043e\u043b",
 }
+
+
+def _total_line_text(ev) -> str:
+    """Render 'Тотал 2.5: ТБ 1.95 / ТМ 1.85' for an event dict or ''."""
+    over = ev.get("odds_total_over")
+    under = ev.get("odds_total_under")
+    line = ev.get("total_line")
+    if over is None or under is None or line is None:
+        return ""
+    return (
+        f"\u0422\u043e\u0442\u0430\u043b {_format_odds(line)}: "
+        f"\u0422\u0411 <code>{_format_odds(over)}</code> / "
+        f"\u0422\u041c <code>{_format_odds(under)}</code>"
+    )
 
 
 def cmd_live(argv: list[str], chat_id=None) -> str:
@@ -1059,6 +1090,9 @@ def cmd_live(argv: list[str], chat_id=None) -> str:
             f"\u041f2: <code>{_format_odds(ev['odds_away'])}</code>\n"
             f"   [place={ev.get('place', '')}]"
         )
+        total_line = _total_line_text(ev)
+        if total_line:
+            block += f"\n   {total_line}"
         lines.append(block)
         lines.append("")
     lines.append(_t(chat_id, "live_total", n=len(events)))
@@ -1080,7 +1114,55 @@ def cmd_live_match(sport: str, idx: int) -> str:
     res = f"<b>{esc(ev['home'])} vs {esc(ev['away'])}</b>"
     if ev.get("league"):
         res += f"\n{esc(ev['league'])}"
+    if ev.get("odds_home") and ev.get("odds_away"):
+        res += (
+            f"\n\u041f1: <code>{_format_odds(ev['odds_home'])}</code> | "
+            f"\u041f2: <code>{_format_odds(ev['odds_away'])}</code>"
+        )
+    total_line = _total_line_text(ev)
+    if total_line:
+        res += f"\n{total_line}"
     return res
+
+
+def cmd_totals(argv: list[str], chat_id=None) -> str:
+    """/totals [sport] [hours] — upcoming matches with over/under totals."""
+    token = (argv[0] if argv and argv[0] else "football").lower()
+    hours_raw = argv[1] if len(argv) > 1 and argv[1] else "24"
+    if token != "all" and resolve_sport(token) is None:
+        return _t(chat_id, "totals_usage")
+    try:
+        hours = int(hours_raw)
+    except ValueError:
+        hours = 24
+    hours = max(1, min(720, hours))
+    try:
+        from live_menu import fetch_totals_matches
+        events = fetch_totals_matches(token, hours)
+    except Exception as e:
+        return "\u26A0\ufe0f error: " + esc(str(e))[:400]
+    if not events:
+        return _t(chat_id, "totals_empty", hours=hours)
+
+    tz_msk = timezone(timedelta(hours=3))
+    if token == "all":
+        name = "все спорты"
+    else:
+        name = _SPORT_NAMES.get(resolve_sport(token), token)
+    lines = [f"<b>{_t(chat_id, 'totals_header', sport=esc(name), hours=hours)}</b>", ""]
+    for ev in events[:30]:
+        dt = datetime.fromtimestamp(ev["start_ts"], tz=tz_msk)
+        sp_tag = f" [{ev.get('_sport', '')}]" if token == "all" else ""
+        lines.append(
+            f"\U0001F3AF <b>{dt:%d.%m %H:%M} {_t(chat_id, 'live_msk')}</b> "
+            f"{esc(ev['home'])} vs {esc(ev['away'])}{sp_tag}"
+        )
+        if ev.get("league"):
+            lines.append(f"   {esc(ev['league'])}")
+        lines.append(f"   {_total_line_text(ev)}")
+        lines.append("")
+    lines.append(_t(chat_id, "live_total", n=len(events)))
+    return "\n".join(lines)
 
 
 def cmd_value() -> tuple[str, dict]:
@@ -1587,7 +1669,7 @@ _PREMIUM_COMMANDS = {"/value", "/signals", "/plan", "/plan_go", "/express", "/re
 def _premium_gate(command: str, chat_id: int) -> str | None:
     """Return None if command is allowed, or a rejection message if premium required.
 
-    Free commands: /start, /help, /subscribe, /bonuses, /stats, /backtest, /live, /mma, /status, /bookmakers, /lay, /whoami
+    Free commands: /start, /help, /subscribe, /bonuses, /stats, /backtest, /live, /totals, /mma, /status, /bookmakers, /lay, /whoami
     Premium commands: /value, /signals, /plan, /plan_go, /express, /report
     """
     cmd = command.split()[0].split("@")[0].lower()
@@ -1597,7 +1679,7 @@ def _premium_gate(command: str, chat_id: int) -> str | None:
         return None
     return (
         "🔒 Это функция <b>Premium</b>\n\n"
-        "Бесплатно: /bonuses, /stats, /live, /backtest\n"
+        "Бесплатно: /bonuses, /stats, /live, /totals, /backtest\n"
         "Premium: /value, /signals, /plan, /express\n\n"
         "Подпишись: /subscribe"
     )
@@ -2232,6 +2314,8 @@ def dispatch(command: str) -> str:
         # argv was stored in _LAST_LIVE_ARGV by handle()/_handle_callback();
         # empty list -> cmd_live falls back to defaults (tt, 1h)
         return cmd_live(_LAST_LIVE_ARGV, chat_id=_LAST_CHAT_ID)
+    if command == "/totals":
+        return cmd_totals(_LAST_TOTALS_ARGV, chat_id=_LAST_CHAT_ID)
     if command == "/mma":
         text, kb = cmd_mma_menu()
         send_message(_LAST_CHAT_ID, text, reply_markup=kb)
@@ -2268,7 +2352,7 @@ def _handle_callback(cb):
         return
     if not _rate_check_and_warn(chat_id):
         return
-    global _LAST_LIVE_ARGV, _LAST_CHAT_ID
+    global _LAST_LIVE_ARGV, _LAST_TOTALS_ARGV, _LAST_CHAT_ID
     _LAST_CHAT_ID = chat_id
 
     if data == "bonuses":
@@ -2348,6 +2432,43 @@ def _handle_callback(cb):
         send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
         return
 
+    # ---- Totals submenu ----
+    if data == "totals_sport:root":
+        from live_menu import totals_sport_keyboard
+        send_message(chat_id,
+            "\U0001F3AF <b>\u0422\u043e\u0442\u0430\u043b\u044b \u2014 \u0432\u044b\u0431\u0435\u0440\u0438 \u0441\u043f\u043e\u0440\u0442</b>",
+            reply_markup=totals_sport_keyboard())
+        return
+    if data.startswith("totals_sport:"):
+        sport = data.split(":", 1)[1]
+        from live_menu import totals_time_keyboard
+        sport_names = {
+            "tt": "\U0001F3D3 TT",
+            "football": "\u26bd \u0424\u0443\u0442\u0431\u043e\u043b",
+            "hockey": "\U0001F3D2 \u0425\u043e\u043a\u043a\u0435\u0439",
+            "tennis": "\U0001F3BE \u0422\u0435\u043d\u043d\u0438\u0441",
+            "basketball": "\U0001F3C0 \u0411\u0430\u0441\u043a\u0435\u0442",
+            "volleyball": "\U0001F3D0 \u0412\u043e\u043b\u0435\u0439",
+            "all": "\U0001F30D \u0412\u0441\u0435 \u0441\u043f\u043e\u0440\u0442\u044b",
+        }
+        label = sport_names.get(sport, sport)
+        send_message(chat_id,
+            f"\U0001F3AF {label} \u2014 \u0432\u044b\u0431\u0435\u0440\u0438 \u043e\u043a\u043d\u043e:",
+            reply_markup=totals_time_keyboard(sport))
+        return
+    if data.startswith("totals_run:"):
+        try:
+            _, sport, hours_s = data.split(":")
+            hours = int(hours_s)
+        except Exception:
+            return
+        from live_menu import fetch_totals_matches, format_totals_matches, totals_result_keyboard
+        events = fetch_totals_matches(sport, hours)
+        text = format_totals_matches(events, sport, hours)
+        send_message(chat_id, text,
+                     reply_markup=totals_result_keyboard(sport, hours))
+        return
+
     # ---- MMA submenu ----
     if data == "mma_menu":
         text, kb = cmd_mma_menu()
@@ -2394,6 +2515,8 @@ def _handle_callback(cb):
         return
     if command == "/live":
         _LAST_LIVE_ARGV = data.split()[1:]
+    if command == "/totals":
+        _LAST_TOTALS_ARGV = data.split()[1:]
     try:
         reply = dispatch(command)
     except Exception as e:
@@ -2477,10 +2600,12 @@ def handle(update):
             reply = "\u26A0\uFE0F AI error: " + esc(str(e))[:400]
         send_message(chat_id, reply)
         return
-    global _LAST_LIVE_ARGV, _LAST_CHAT_ID
+    global _LAST_LIVE_ARGV, _LAST_TOTALS_ARGV, _LAST_CHAT_ID
     _LAST_CHAT_ID = chat_id
     if command == "/live":
         _LAST_LIVE_ARGV = text.split()[1:]
+    if command == "/totals":
+        _LAST_TOTALS_ARGV = text.split()[1:]
     try:
         reply = dispatch(command)
     except Exception as e:
@@ -2497,6 +2622,7 @@ def _set_bot_menu() -> None:
         ("signals", "Топ-5 сигналов + Kelly"),
         ("express", "AI-экспресс"),
         ("live", "Ближайшие матчи"),
+        ("totals", "Тоталы ТБ/ТМ"),
         ("bonuses", "Фрибеты и бонусы БК"),
         ("plan", "Matched betting план"),
         ("stats", "ROI за 7 дней"),

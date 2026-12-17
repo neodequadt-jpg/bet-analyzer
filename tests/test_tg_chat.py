@@ -56,7 +56,7 @@ class TestMainKeyboard(unittest.TestCase):
         rows = tg_bot._MAIN_KEYBOARD["inline_keyboard"]
         self.assertEqual(len(rows), 4)
         self.assertEqual(len(rows[0]), 3)  # Value, Express, Report
-        self.assertEqual(len(rows[1]), 3)  # Live, MMA, Signals
+        self.assertEqual(len(rows[1]), 4)  # Live, Totals, MMA, Signals
         self.assertEqual(len(rows[2]), 3)  # Bonuses, Plan, Lay
         self.assertEqual(len(rows[3]), 3)  # Stats, BK, Lang
 
@@ -65,7 +65,7 @@ class TestMainKeyboard(unittest.TestCase):
         datas = {b["callback_data"] for row in rows for b in row}
         expected = {
             "/value", "/express", "/report",
-            "live_sport:root", "/mma", "/signals",
+            "live_sport:root", "totals_sport:root", "/mma", "/signals",
             "bonuses", "plan_help", "lay_help",
             "/stats", "bookmakers", "/lang",
         }

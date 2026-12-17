@@ -16,9 +16,13 @@ import time
 from bookmakers.fonbet_api import F_AWAY, F_DRAW, F_HOME, extract_total_market, fetch_list_base
 
 _PREFERRED_TOTAL_LINE = {
-    1: 2.5,    # football
-    2: 4.5,    # hockey
-    3: 200.0,  # basketball
+    1: 2.5,      # football
+    2: 4.5,      # hockey
+    3: 200.5,    # basketball
+    4: 22.5,     # tennis (games)
+    9: 3.5,      # volleyball (sets)
+    3088: 3.5,   # table tennis (sets)
+    29086: 2.5,  # esports
 }
 
 # Sport aliases (lowercase, RU+EN) -> Fonbet sport id
@@ -70,8 +74,11 @@ def fetch_events_by_sport(sport_id: int, hours: int = 1,
     Returns up to `max_events` dicts sorted by startTime ascending:
         {"id": int, "home": str, "away": str, "start_ts": int,
          "place": str, "odds_home": float, "odds_away": float,
+         "odds_total_over": float | None, "odds_total_under": float | None,
+         "total_line": float | None,
          "league": str | None}   # league = segment name via id->name map
     Events without both f=921 and f=923 factors are skipped.
+    Totals use the main line (930/931) closest to the sport's preferred line.
     """
     data = fetch_list_base()
     sports = data.get("sports") or []
@@ -114,10 +121,14 @@ def fetch_events_by_sport(sport_id: int, hours: int = 1,
         cf = cf_map.get(e.get("id"))
         if not cf:
             continue
-        factors = {f["f"]: f["v"] for f in cf.get("factors", [])}
+        raw_factors = cf.get("factors", []) or []
+        factors = {f["f"]: f["v"] for f in raw_factors if isinstance(f, dict)}
         if F_HOME not in factors or F_AWAY not in factors:
             continue
 
+        total_over, total_under, total_line = extract_total_market(
+            raw_factors, _PREFERRED_TOTAL_LINE.get(sport_id, 2.5)
+        )
         out.append({
             "id": e["id"],
             "home": str(e.get("team1", "")).strip(),
@@ -126,6 +137,9 @@ def fetch_events_by_sport(sport_id: int, hours: int = 1,
             "place": e.get("place", ""),
             "odds_home": float(factors[F_HOME]),
             "odds_away": float(factors[F_AWAY]),
+            "odds_total_over": total_over,
+            "odds_total_under": total_under,
+            "total_line": total_line,
             "league": name_map.get(e.get("sportId")),
         })
 
