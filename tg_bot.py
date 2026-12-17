@@ -146,6 +146,7 @@ _I18N = {
         "ai_directive": "\u041e\u0442\u0432\u0435\u0447\u0430\u0439 \u0422\u041e\u041b\u042c\u041a\u041e \u043d\u0430 \u0440\u0443\u0441\u0441\u043a\u043e\u043c \u044f\u0437\u044b\u043a\u0435.",
 
         "kb_signals": "\U0001F4CB Сигналы",
+        "kb_arb": "\U0001F9EE Арб",
         "sec_analytics": "Аналитика",
         "sec_live": "Live",
         "sec_bonus": "Бонусы & Plan",
@@ -199,6 +200,7 @@ _I18N = {
         "ai_directive": "Reply ONLY in English.",
 
         "kb_signals": "\U0001F4CB Signals",
+        "kb_arb": "\U0001F9EE Arb",
         "sec_analytics": "Analytics",
         "sec_live": "Live",
         "sec_bonus": "Bonuses & Plan",
@@ -307,6 +309,7 @@ _MAIN_KEYBOARD = {
     "inline_keyboard": [
         [
             {"text": "\U0001F4CA Value", "callback_data": "/value"},
+            {"text": "\U0001F9EE Арб", "callback_data": "/arb"},
             {"text": "\u26A1 Экспресс", "callback_data": "/express"},
             {"text": "\U0001F4C4 Отчёт", "callback_data": "/report"},
         ],
@@ -335,6 +338,7 @@ def get_main_keyboard(chat_id) -> dict:
         "inline_keyboard": [
             [
                 {"text": _t(chat_id, "kb_value"),  "callback_data": "/value"},
+                {"text": _t(chat_id, "kb_arb"),    "callback_data": "/arb"},
                 {"text": _t(chat_id, "kb_express"), "callback_data": "/express"},
                 {"text": _t(chat_id, "kb_report"), "callback_data": "/report"},
             ],
