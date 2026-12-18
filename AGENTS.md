@@ -76,3 +76,17 @@ DSH — headless-агент для scheduled-задач (bonus-cron, nightly syn
 - ~~Fix Smarkets proxy~~ ✅ (trust_env=False, deadline 40s, jitter)
 - ~~Add TheOddsAPI sports~~ ✅ (Bundesliga, La Liga, Serie A wired)
 - ~~Nations League C/D filter~~ ✅ (excluded in fonbet_api + theoddsapi_provider)
+
+## Telegram-транспорт и OpenCode (2026-12-18)
+
+- Интерактивные агенты: Codex и OpenCode (OpenCode v2.6.x на jailLMDE).
+- Telegram: `TG_API_BASE=https://api.telegram.org` только через Tor `socks5h://127.0.0.1:9050`
+  (`TG_PROXY`/`TG_PROXIES` в `tg_bot.py`, передаётся явным `proxies=` — совместимо с `trust_env=False`).
+- Прямой `api.telegram.org` заблокирован (timeout 000). workers.dev-воркер для getUpdates не работает.
+- `opera-proxy` на `172.17.0.1:18080` не форвардит (`discover` timeout).
+- `bot.sh` НЕ использовать: сбрасывает прокси и ставит прямой TG_API_BASE.
+- `menu.sh` (`run_bot_bg`) содержит мёртвый `127.0.0.1:18080` — запускать вручную.
+- Запуск:
+  `set -a; source ~/.bet_env; set +a; unset all_proxy ALL_PROXY http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; export TG_API_BASE=https://api.telegram.org TG_PROXY=socks5h://127.0.0.1:9050 no_proxy=127.0.0.1,localhost NO_PROXY=127.0.0.1,localhost; nohup .venv/bin/python -u tg_bot.py > data/tg_bot.log 2>&1 &`
+- P0: утёкший ключ OmniRoute ещё не ротирован — ключи не логировать и не выводить.
+- Патч `tg_get`/`tg_post` (прокси только для Telegram) — поведенческий: нужен EVR-NNNN.md по workflow.
