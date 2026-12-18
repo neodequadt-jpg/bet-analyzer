@@ -67,7 +67,6 @@ NEE-logs
 # footbolno.ru cache
 data/footbolno/
 data/footbolno-test/
-EVR-*.md
 
 # bonus_cron runtime state
 data/bonuses_snapshot.json
