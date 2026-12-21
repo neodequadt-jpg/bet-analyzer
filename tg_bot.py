@@ -2875,12 +2875,24 @@ def _handle_callback(cb):
         market = "total" if prefix == "live_express_total" else "win"
         from live_menu import fetch_matches, fetch_totals_matches, build_express
         events = fetch_totals_matches(sport, hours) if market == "total" else fetch_matches(sport, hours)
-        reply = build_express(events, sport, hours, market=market)
+        built = build_express(events, sport, hours, market=market)
+        ticket_legs = []
+        total_odds = 0.0
+        if isinstance(built, tuple):
+            reply, ticket_legs, total_odds = built
+        else:
+            reply = built
         if not reply:
             if market == "total":
                 reply = "\u26a0\ufe0f \u041d\u0435\u0434\u043e\u0441\u0442\u0430\u0442\u043e\u0447\u043d\u043e \u043c\u0430\u0442\u0447\u0435\u0439 \u0441 \u0442\u043e\u0442\u0430\u043b\u0430\u043c\u0438 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441\u0430."
             else:
                 reply = "\u26a0\ufe0f \u041d\u0435\u0434\u043e\u0441\u0442\u0430\u0442\u043e\u0447\u043d\u043e \u043c\u0430\u0442\u0447\u0435\u0439 \u0441 \u043a\u044d\u0444\u0430\u043c\u0438 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441\u0430."
+        else:
+            try:
+                if ticket_legs:
+                    _save_express_ticket(chat_id, ticket_legs, total_odds)
+            except Exception as _e:
+                print(f"[express_ticket] save failed: {_sanitize_error(_e)}", file=sys.stderr)
         send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
         return
 

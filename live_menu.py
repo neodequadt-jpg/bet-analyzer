@@ -329,5 +329,37 @@ def build_express(events, sport, hours, market="win"):
             lines.append(f"   {leg['league'][:50]}")
         lines.append("")
     lines.append(f"\U0001F4CA \u0418\u0442\u043e\u0433\u043e: <b>{round(total, 2)}</b>")
-    lines.append("\u26a0\ufe0f \u041d\u0435 value-\u0441\u0442\u0430\u0432\u043a\u0430, \u0430 \u0432\u044b\u0431\u043e\u0440 \u043f\u043e \u0440\u044b\u043d\u043e\u0447\u043d\u043e\u043c\u0443 \u043a\u043e\u043d\u0441\u0435\u043d\u0441\u0443\u0441\u0443.")
-    return "\n".join(lines)
+    lines.append("\u26a0\ufe0f \u041d\u0435 value-\u0441\u0442\u0430\u0432\u043a\u0430, \\u0430 \\u0432\\u044b\\u0431\\u043e\\u0440 \\u043f\\u043e \\u0440\\u044b\\u043d\\u043e\\u0447\\u043d\\u043e\\u043c\\u0443 \\u043a\\u043e\\u043d\\u0441\\u0435\\u043d\\u0441\\u0443\\u0441\\u0443.")
+    ticket_legs = []
+    for _, e, side, odds in scored[:3]:
+        ts = e.get("start_ts", 0)
+        kickoff_iso = datetime.fromtimestamp(ts, tz=MSK).isoformat() if ts else ""
+        outcome_code = side
+        # normalize outcome for resolver
+        if side.startswith("победа "):
+            winner = side[len("победа "):].strip()
+            if winner == e.get("home", ""):
+                outcome_code = "home"
+            elif winner == e.get("away", ""):
+                outcome_code = "away"
+            else:
+                outcome_code = side
+        elif "больше" in side.lower():
+            outcome_code = "over"
+        elif "меньше" in side.lower():
+            outcome_code = "under"
+        ticket_legs.append({
+            "event": f"{e['home']} vs {e['away']}",
+            "home": e.get("home", ""),
+            "away": e.get("away", ""),
+            "outcome": outcome_code,
+            "outcome_label": side,
+            "odds": round(float(odds), 3),
+            "league": e.get("league", ""),
+            "kickoff_iso": kickoff_iso,
+            "sport": e.get("_sport") or sport,
+            "market": "total" if is_total else "win",
+            "total_line": e.get("total_line"),
+        })
+    return "\n".join(lines), ticket_legs, round(total, 3)
+
