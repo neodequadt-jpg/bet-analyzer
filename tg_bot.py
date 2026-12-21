@@ -2579,14 +2579,16 @@ def _handle_callback(cb):
         logging.debug("answerCallbackQuery: %s", e)
     if chat_id is None or not data:
         return
-    if TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
+    # Access policy (same as handle): admin-only ops gated; public otherwise
+    _cmd = data.split()[0].split("@")[0].lower() if data else ""
+    admin_only = {"/refresh", "/prompt", "/mktstats", "/daily"}
+    if _cmd in admin_only and TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
         try:
             send_message(chat_id, _t(chat_id, "wl_reject", id=chat_id))
         except Exception:
             pass
         return
     # Premium gate
-    _cmd = data.split()[0].split("@")[0].lower() if data else ""
     premium_reject = _premium_gate(_cmd, chat_id)
     if premium_reject:
         send_message(chat_id, premium_reject, parse_mode="HTML")
