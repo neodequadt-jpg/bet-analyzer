@@ -2816,12 +2816,15 @@ def handle(update):
     if cmd == "/whoami":
         send_message(chat_id, _t(chat_id, "whoami_hint", id=chat_id))
         return
-    # Public commands: always allowed regardless of whitelist
-    if cmd in ("/start", "/help", "/subscribe", "/invite"):
-        pass  # разрешено всем
-    elif TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
-        send_message(chat_id, _t(chat_id, "wl_reject", id=chat_id))
-        return
+    # Access policy:
+    # - admin-only: ops/debug commands
+    # - public: everything else (premium gate still applies to premium commands)
+    admin_only = {"/refresh", "/prompt", "/mktstats", "/daily"}
+    if cmd in admin_only:
+        if TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
+            send_message(chat_id, _t(chat_id, "wl_reject", id=chat_id))
+            return
+    # non-admin users are allowed past this point; premium/rate limits apply below
     if not _rate_check_and_warn(chat_id):
         return
     text = text_raw
