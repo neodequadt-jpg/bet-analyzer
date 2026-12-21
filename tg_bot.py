@@ -1573,7 +1573,172 @@ def _today_express_fallback():
 
 
 
-def cmd_express() -> str:
+EXPRESS_TICKETS_DIR = Path("data/express_tickets")
+EXPRESS_TICKETS_DIR.mkdir(parents=True, exist_ok=True)
+
+def _save_express_ticket(chat_id: int, legs: list, total_odds: float) -> None:
+    if not chat_id or not legs:
+        return
+    ticket = {
+        "chat_id": int(chat_id),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "pending",
+        "notified": False,
+        "total_odds": round(float(total_odds), 3),
+        "legs": legs,
+    }
+    name = f"{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{int(chat_id)}_{abs(hash(json.dumps(legs, ensure_ascii=False)))%10**8}.json"
+    (EXPRESS_TICKETS_DIR / name).write_text(json.dumps(ticket, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _normalize_team_name(s: str) -> str:
+    import re as _re
+    s = (s or "").lower().strip()
+    s = _re.sub(r"[^a-z0-9а-яё\s]", " ", s)
+    s = _re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _teams_match(a: str, b: str) -> bool:
+    a = _normalize_team_name(a); b = _normalize_team_name(b)
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
+
+
+def _determine_outcome(home_goals, away_goals):
+    try:
+        hg = int(home_goals); ag = int(away_goals)
+    except Exception:
+        return None
+    if hg > ag: return "home"
+    if hg < ag: return "away"
+    return "draw"
+
+
+def _fetch_thesportsdb_events(date_str: str) -> list:
+    try:
+        s = requests.Session(); s.trust_env = False
+        r = s.get(f"https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d={date_str}&s=Soccer", timeout=20, proxies=TG_PROXIES)
+        if r.status_code != 200:
+            return []
+        return (r.json() or {}).get("events") or []
+    except Exception:
+        return []
+
+
+def _resolve_express_tickets_once() -> None:
+    files = sorted(EXPRESS_TICKETS_DIR.glob("*.json"))
+    if not files:
+        return
+    cache = {}
+    changed_any = False
+    for fp in files:
+        try:
+            t = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if t.get("status") != "pending" or t.get("notified"):
+            continue
+        legs = t.get("legs") or []
+        if not legs:
+            continue
+        all_resolved = True
+        won_all = True
+        for leg in legs:
+            if leg.get("result") in ("won", "lost", "push"):
+                if leg.get("result") != "won":
+                    won_all = False
+                continue
+            # try resolve by kickoff date
+            kickoff = leg.get("kickoff_iso") or leg.get("kickoff") or ""
+            date_str = None
+            try:
+                if kickoff:
+                    if str(kickoff).isdigit():
+                        dt = datetime.fromtimestamp(int(kickoff), tz=timezone.utc)
+                    else:
+                        dt = datetime.fromisoformat(str(kickoff).replace("Z","+00:00"))
+                    date_str = dt.strftime("%Y-%m-%d")
+            except Exception:
+                date_str = None
+            if not date_str:
+                # fallback: created date
+                try:
+                    dt = datetime.fromisoformat(str(t.get("created_at")).replace("Z","+00:00"))
+                    date_str = dt.strftime("%Y-%m-%d")
+                except Exception:
+                    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            events = cache.get(date_str)
+            if events is None:
+                events = _fetch_thesportsdb_events(date_str)
+                cache[date_str] = events
+            home = leg.get("home") or ""
+            away = leg.get("away") or ""
+            match = None
+            for e in events:
+                eh = e.get("strHomeTeam", ""); ea = e.get("strAwayTeam", "")
+                if _teams_match(home, eh) and _teams_match(away, ea):
+                    match = e
+                    break
+            if not match:
+                all_resolved = False
+                won_all = False
+                continue
+            hs = match.get("intHomeScore"); as_ = match.get("intAwayScore")
+            outcome = _determine_outcome(hs, as_)
+            if outcome is None:
+                all_resolved = False
+                won_all = False
+                continue
+            # map leg outcome
+            leg_outcome = str(leg.get("outcome") or "").lower()
+            actual = outcome  # home/away/draw
+            # normalize leg outcome names
+            if leg_outcome in ("1","home","home_win","p1"): leg_outcome_n = "home"
+            elif leg_outcome in ("2","away","away_win","p2"): leg_outcome_n = "away"
+            elif leg_outcome in ("x","draw"): leg_outcome_n = "draw"
+            else:
+                leg_outcome_n = leg_outcome
+            leg["result"] = "won" if leg_outcome_n == actual else "lost"
+            leg["score"] = f"{hs}:{as_}"
+            if leg["result"] != "won":
+                won_all = False
+        if all_resolved:
+            t["status"] = "won" if won_all else "lost"
+            t["resolved_at"] = datetime.now(timezone.utc).isoformat()
+            try:
+                _send_express_result(t)
+                t["notified"] = True
+            except Exception as e:
+                print(f"[express_notify] failed: {e}", file=sys.stderr)
+        fp.write_text(json.dumps(t, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _send_express_result(ticket: dict) -> None:
+    chat_id = ticket.get("chat_id")
+    if not chat_id:
+        return
+    legs = ticket.get("legs") or []
+    status = ticket.get("status")
+    icon = "✅" if status == "won" else "❌"
+    lines = [f"{icon} <b>Экспресс результат: {'ЗАШЁЛ' if status=='won' else 'НЕ ЗАШЁЛ'}</b>", ""]
+    for i, leg in enumerate(legs, 1):
+        r = leg.get("result")
+        mark = "✅" if r == "won" else ("❌" if r == "lost" else "⏳")
+        home = leg.get("home") or "?"
+        away = leg.get("away") or "?"
+        outcome = leg.get("outcome") or "?"
+        score = f" ({leg.get('score')})" if leg.get("score") else ""
+        lines.append(f"{i}. {mark} {esc(str(home))} vs {esc(str(away))} — {esc(str(outcome))}{score}")
+    total_odds = ticket.get("total_odds")
+    if total_odds:
+        lines.append("")
+        lines.append(f"Коэф: <b>{total_odds}</b>")
+    send_message(int(chat_id), "\n".join(lines))
+
+
+def cmd_express(chat_id: int = 0) -> str:
     """Build express via AI. If value-bets < 2, fallback to market consensus picks."""
     results = build_pipeline()
     # Fallback to today's real events if all pipeline matches are >24h ahead
@@ -1620,6 +1785,9 @@ def cmd_express() -> str:
             _kick = f"{_dt.fromtimestamp(k_ts, tz=_msk):%d.%m %H:%M}" if k_ts else "?"
             value_legs.append({
                 'event': ev_label,
+                'home': ev_meta.get('home',''),
+                'away': ev_meta.get('away',''),
+                'kickoff_iso': ev_meta.get('kickoff',''),
                 'outcome': best['outcome'],
                 'odds': best['odds'],
                 'bookmaker': best['bookmaker'],
@@ -1663,6 +1831,10 @@ def cmd_express() -> str:
         lines.append("")
         lines.append("\u2705 Каждый исход с положительным EV (value-bet).")
         lines.append("\u26a0\ufe0f 3-legs экспресс: риск средний. Ставка Kelly 1-2%.")
+        try:
+            _save_express_ticket(chat_id, top3, total_odds)
+        except Exception as _e:
+            print(f"[express_ticket] save failed: {_sanitize_error(_e)}", file=sys.stderr)
         return "\n".join(lines)
 
     # FALLBACK: consensus picks
@@ -2551,7 +2723,7 @@ def dispatch(command: str) -> str:
     if command == "/backtest":
         return cmd_backtest()
     if command == "/express":
-        return cmd_express()
+        return cmd_express(_LAST_CHAT_ID)
     if command == "/report":
         return cmd_report()
     if command == "/arb" or command.startswith("/arb "):
@@ -3066,11 +3238,18 @@ def main():
     offset = None
     backoff = BACKOFF_INITIAL
     _last_sched_check = 0.0
+    _last_express_check = 0.0
     while True:
         now_mono = time.monotonic()
         if now_mono - _last_sched_check > 60:
             _daily_report_loop_tick()
             _last_sched_check = now_mono
+        if now_mono - _last_express_check > 600:
+            try:
+                _resolve_express_tickets_once()
+            except Exception as _e:
+                print(f"[express_notify] tick failed: {_sanitize_error(_e)}", file=sys.stderr)
+            _last_express_check = now_mono
         try:
             updates = get_updates(offset)
         except Exception as e:
