@@ -1048,7 +1048,15 @@ def build_pipeline(skip_stale_hours: float = 1.0,
     except Exception as _e:
         print(f"[build_pipeline] pinnacle FAILED: {_sanitize_error(_e)}", file=sys.stderr)
         pinnacle = []
-    groups = merge(fonbet, manual, smarkets, pinnacle)
+    fanline = []
+    try:
+        from bookmakers.fanline_provider import fetch_fanline_odds
+        fanline = fetch_fanline_odds(ttl=120, max_events=200)
+        print(f"[build_pipeline] fanline: {len(fanline)} events", file=sys.stderr)
+    except Exception as _e:
+        print(f"[build_pipeline] fanline FAILED: {_sanitize_error(_e)}", file=sys.stderr)
+        fanline = []
+    groups = merge(fonbet, manual, smarkets, pinnacle, fanline)
 
     now = time.time()
     cutoff_ts = now - (skip_stale_hours * 3600)
