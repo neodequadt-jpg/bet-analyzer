@@ -24,6 +24,11 @@ from bookmakers.parser import OddsEvent
 
 logger = logging.getLogger(__name__)
 
+def _sanitize_url(text: str) -> str:
+    import re
+    return re.sub(r"(apiKey=)[^&\s]+", r"\1<REDACTED>", str(text))
+
+
 BASE_URL = "https://api.the-odds-api.com/v4"
 CACHE_DIR = Path("data/cache/theoddsapi")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -149,10 +154,10 @@ def fetch_odds(
             r = session.get(url, params=params, timeout=20)
         r.raise_for_status()
     except requests.exceptions.HTTPError as e:
-        logger.error("TheOddsAPI HTTP error: %s (status=%d)", e, r.status_code)
+        logger.error("TheOddsAPI HTTP error: status=%d %s", r.status_code, _sanitize_url(str(e)))
         return []
     except Exception as e:
-        logger.error("TheOddsAPI request failed: %s", e)
+        logger.error("TheOddsAPI request failed: %s", _sanitize_url(str(e)))
         return []
 
     remaining = r.headers.get("x-requests-remaining")
