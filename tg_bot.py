@@ -441,7 +441,7 @@ def get_welcome_text(chat_id) -> str:
         "/subscribe — ", _t(chat_id, "d_subscribe"), "\n",
         "/invite — ", ("реферальная ссылка" if _get_lang(chat_id)=="ru" else "referral link"), "\n\n",
         ("👉 <b>Начните бесплатно:</b> /live  /bonuses  /totals  /mma\n" if _get_lang(chat_id)=="ru" else "👉 <b>Start free:</b> /live  /bonuses  /totals  /mma\n"),
-        ("💎 <b>Premium:</b> /value  /signals  /express\n\n" if _get_lang(chat_id)=="ru" else "💎 <b>Premium:</b> /value  /signals  /express\n\n"),
+        ("✅ <b>Сейчас все функции бесплатны:</b> /value  /signals  /express\n\n" if _get_lang(chat_id)=="ru" else "✅ <b>All features are free now:</b> /value  /signals  /express\n\n"),
         _t(chat_id, "welcome_footer"),
     ]
     return "".join(lines)
@@ -1919,20 +1919,9 @@ _PREMIUM_COMMANDS = {"/value", "/signals", "/plan", "/plan_go", "/express", "/re
 def _premium_gate(command: str, chat_id: int) -> str | None:
     """Return None if command is allowed, or a rejection message if premium required.
 
-    Free commands: /start, /help, /subscribe, /bonuses, /stats, /backtest, /live, /totals, /mma, /status, /bookmakers, /lay, /whoami
-    Premium commands: /value, /signals, /plan, /plan_go, /express, /report, /arb
+    TEMP (2026-12-21): premium gate disabled by request — all users have free access.
     """
-    cmd = command.split()[0].split("@")[0].lower()
-    if cmd not in _PREMIUM_COMMANDS:
-        return None
-    if is_premium(chat_id):
-        return None
-    return (
-        "🔒 Это функция <b>Premium</b>\n\n"
-        "Бесплатно: /bonuses, /stats, /live, /totals, /backtest\n"
-        "Premium: /value, /signals, /arb, /plan, /express\n\n"
-        "Подпишись: /subscribe"
-    )
+    return None
 
 
 def grant_premium(chat_id: int, days: int = 30, stars: int = 0) -> None:
@@ -2822,7 +2811,7 @@ def handle(update):
     # Access policy:
     # - admin-only: ops/debug commands
     # - public: everything else (premium gate still applies to premium commands)
-    admin_only = {"/refresh", "/prompt", "/mktstats", "/daily"}
+    admin_only = {"/refresh", "/prompt", "/mktstats"}  # /daily opened (free mode)
     if cmd in admin_only:
         if TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
             send_message(chat_id, _t(chat_id, "wl_reject", id=chat_id))
