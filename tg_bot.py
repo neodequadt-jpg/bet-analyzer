@@ -1461,7 +1461,11 @@ def cmd_value() -> tuple[str, dict]:
                 lines.append("    " + esc("; ".join(vb["reasons"])))
     if n_bets == 0:
         lines.append("")
-        lines.append("No value bets found \u2014 market is efficient.")
+        if n_matches == 0:
+            lines.append("No value bets right now: not enough sources for consensus (need 2+ bookmakers).")
+            lines.append("Try /live for Fonbet lines, or /bonuses. (Check data sources: TheOddsAPI/Smarkets.)")
+        else:
+            lines.append("No value bets found \u2014 market is efficient.")
     
     return "\n".join(lines), {"inline_keyboard": inline_keyboard}
 
@@ -2370,7 +2374,12 @@ def cmd_stats(chat_id) -> str:
                 continue
 
     if not resolved_list:
-        return "📊 <b>Stats (7d)</b>\n\nНет результатов за последние 7 дней."
+        lines = ["📊 <b>Stats (7d)</b>", "", "Нет результатов по ставкам за последние 7 дней."]
+        if TG_ADMIN_IDS and chat_id in TG_ADMIN_IDS and _TRACKING_CONN is not None and _tracking is not None:
+            m = _tracking.compute_metrics(_TRACKING_CONN)
+            rate = lambda x: "n/a" if x is None else f"{x*100:.1f}%"
+            lines += ["", "<b>Marketing (7d)</b>", f"Unique starts: {m['unique_starts']}", f"Activated: {m['activated_users']} ({rate(m['activation_rate'])})", f"Retained 7d: {m['retained_7d']} ({rate(m['retention_7d_rate'])})", f"Referral starts: {m['referral_starts']} / activated: {m['referral_activated_users']}"]
+        return "\n".join(lines)
 
     won = sum(1 for r in resolved_list if r.get("_won"))
     lost = len(resolved_list) - won
@@ -2399,6 +2408,10 @@ def cmd_stats(chat_id) -> str:
         f"• ROI: <b>{roi:+.2f}%</b>",
         f"• Профит: <b>{profit:+.0f}₽</b> на {staked:.0f}₽",
     ]
+    if TG_ADMIN_IDS and chat_id in TG_ADMIN_IDS and _TRACKING_CONN is not None and _tracking is not None:
+        m = _tracking.compute_metrics(_TRACKING_CONN)
+        rate = lambda x: "n/a" if x is None else f"{x*100:.1f}%"
+        lines += ["", "<b>Marketing (7d)</b>", f"Unique starts: {m['unique_starts']}", f"Activated: {m['activated_users']} ({rate(m['activation_rate'])})", f"Retained 7d: {m['retained_7d']} ({rate(m['retention_7d_rate'])})", f"Referral starts: {m['referral_starts']} / activated: {m['referral_activated_users']}"]
     return "\n".join(lines)
 
 

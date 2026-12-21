@@ -12,6 +12,7 @@ BASE = "https://api.smarkets.com/v3"
 def get_http_session():
     s = requests.Session()
     s.trust_env = False
+    s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"})
     proxy = os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY")
     if proxy:
         s.proxies = {"http": proxy, "https": proxy}
