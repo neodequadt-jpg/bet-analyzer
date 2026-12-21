@@ -2895,7 +2895,10 @@ def handle(update):
         if not bot_username:
             try:
                 me = tg_get("getMe") or {}
-                bot_username = (me.get("username") or "").strip()
+                result = me.get("result") if isinstance(me, dict) else {}
+                if not isinstance(result, dict):
+                    result = {}
+                bot_username = (result.get("username") or "").strip()
             except Exception:
                 bot_username = ""
         if bot_username:
@@ -2942,7 +2945,8 @@ def handle(update):
         reply = dispatch(command)
     except Exception as e:
         reply = "\u26A0\uFE0F error while running " + esc(command) + ": " + esc(str(e))[:400]
-    send_message(chat_id, reply)
+    if reply:
+        send_message(chat_id, reply)
 
 
 def _set_bot_menu() -> None:
@@ -2961,6 +2965,7 @@ def _set_bot_menu() -> None:
         ("stats", "ROI за 7 дней"),
         ("status", "Статус бота"),
         ("subscribe", "Premium подписка"),
+        ("invite", "Реферальная ссылка"),
     ]
     try:
         tg_post("setMyCommands", {"commands": [
