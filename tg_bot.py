@@ -106,6 +106,54 @@ OMNI_KEY = os.environ.get("OMNI_KEY", "")
 CHAT_HISTORY = {}
 CHAT_HISTORY_MAX = 12
 
+# --- Marketing tracking (SQLite, stdlib) ---
+try:
+    import tracking as _tracking
+    _TRACKING_CONN = _tracking.connect()
+    _tracking.init_db(_TRACKING_CONN)
+except Exception as _e:
+    _tracking = None
+    _TRACKING_CONN = None
+    logging.warning("tracking init failed: %s", _e)
+
+_ACTIVATION_COMMANDS = {
+    "/value","/signals","/live","/totals","/mma","/bonuses","/subscribe",
+    "/plan","/plan_go","/report","/express","/arb","/backtest","/stats","/status","/bookmakers","/lay","/daily",
+}
+
+def _track_start(chat_id, text, message):
+    if _TRACKING_CONN is None or _tracking is None:
+        return
+    parts = (text or "").split(maxsplit=1)
+    payload = parts[1].strip() if len(parts) > 1 else ""
+    from_user = (message or {}).get("from") or {}
+    user = {"username": from_user.get("username"), "first_name": from_user.get("first_name"), "language_code": from_user.get("language_code")}
+    try:
+        _tracking.record_start(_TRACKING_CONN, int(chat_id), payload, user=user)
+    except Exception as e:
+        logging.warning("track_start failed: %s", e)
+
+def _track_command(chat_id, command):
+    if _TRACKING_CONN is None or _tracking is None:
+        return
+    try:
+        cmd = (command or "").split()[0].split("@")[0].lower()
+        if cmd in _ACTIVATION_COMMANDS:
+            _tracking.record_activation(_TRACKING_CONN, int(chat_id))
+        _tracking.record_activity(_TRACKING_CONN, int(chat_id), "activity", cmd[:64])
+    except Exception as e:
+        logging.warning("track_command failed: %s", e)
+
+def _track_callback(chat_id, data):
+    if _TRACKING_CONN is None or _tracking is None:
+        return
+    try:
+        _tracking.record_activation(_TRACKING_CONN, int(chat_id))
+        _tracking.record_activity(_TRACKING_CONN, int(chat_id), "callback", str(data)[:64])
+    except Exception as e:
+        logging.warning("track_callback failed: %s", e)
+
+
 # ---------------------------------------------------------------------------
 # i18n (RU/EN): dict-based, no babel/gettext
 # ---------------------------------------------------------------------------
@@ -2555,6 +2603,7 @@ def _handle_callback(cb):
         return
     global _LAST_LIVE_ARGV, _LAST_TOTALS_ARGV, _LAST_CHAT_ID
     _LAST_CHAT_ID = chat_id
+    _track_callback(chat_id, data)
 
     if data == "bonuses":
         send_message(chat_id, cmd_bonuses(chat_id), reply_markup=get_main_keyboard(chat_id))
@@ -2768,7 +2817,7 @@ def handle(update):
         send_message(chat_id, _t(chat_id, "whoami_hint", id=chat_id))
         return
     # Public commands: always allowed regardless of whitelist
-    if cmd in ("/start", "/help", "/subscribe"):
+    if cmd in ("/start", "/help", "/subscribe", "/invite"):
         pass  # разрешено всем
     elif TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
         send_message(chat_id, _t(chat_id, "wl_reject", id=chat_id))
@@ -2831,10 +2880,52 @@ def handle(update):
         res = refresh_manual_from_fonbet()
         send_message(chat_id, f"Refresh summary: {res}")
         return
-    if command in ("/start", "/help"):
+    if command == "/start":
+        _track_start(chat_id, text, message)
         send_message(chat_id,
             get_welcome_text(chat_id),
             reply_markup=get_main_keyboard(chat_id))
+        return
+    if command == "/help":
+        _track_command(chat_id, command)
+        send_message(chat_id,
+            get_welcome_text(chat_id),
+            reply_markup=get_main_keyboard(chat_id))
+        return
+    if command == "/invite":
+        _track_command(chat_id, command)
+        bot_username = os.environ.get("BOT_USERNAME", "").strip().lstrip("@")
+        if not bot_username:
+            try:
+                me = tg_get("getMe") or {}
+                bot_username = (me.get("username") or "").strip()
+            except Exception:
+                bot_username = ""
+        if bot_username:
+            link = f"https://t.me/{bot_username}?start=ref_{chat_id}"
+            send_message(chat_id,
+                "🎁 <b>Ваша реферальная ссылка</b>\n\n"
+                f"<code>{html.escape(link)}</code>\n\n"
+                "Отправьте другу — если он запустит бота, приглашение учтётся в статистике.")
+        else:
+            send_message(chat_id, "Реферальная ссылка недоступна: не задан BOT_USERNAME.")
+        return
+    if command == "/mktstats":
+        if TG_ADMIN_IDS and chat_id not in TG_ADMIN_IDS:
+            send_message(chat_id, _t(chat_id, "wl_reject", id=chat_id))
+            return
+        if _TRACKING_CONN is None or _tracking is None:
+            send_message(chat_id, "Tracking unavailable.")
+            return
+        m = _tracking.compute_metrics(_TRACKING_CONN)
+        rate = lambda x: "n/a" if x is None else f"{x*100:.1f}%"
+        send_message(chat_id,
+            "<b>Marketing stats</b>\n"
+            f"Unique starts: {m['unique_starts']}\n"
+            f"Activated: {m['activated_users']} ({rate(m['activation_rate'])})\n"
+            f"Retained 7d: {m['retained_7d']} ({rate(m['retention_7d_rate'])})\n"
+            f"Referral starts: {m['referral_starts']}\n"
+            f"Referral activated: {m['referral_activated_users']} ({rate(m['referral_conversion_rate'])})")
         return
     if not text.startswith("/"):
         try:
@@ -2849,6 +2940,7 @@ def handle(update):
         _LAST_LIVE_ARGV = text.split()[1:]
     if command == "/totals":
         _LAST_TOTALS_ARGV = text.split()[1:]
+    _track_command(chat_id, command)
     try:
         reply = dispatch(command)
     except Exception as e:

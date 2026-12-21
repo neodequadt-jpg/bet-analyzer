@@ -78,3 +78,6 @@ data/subscribers.json
 .codex-cli/
 .codex-home/
 codex
+
+# marketing tracking db
+data/tracking.sqlite3*
