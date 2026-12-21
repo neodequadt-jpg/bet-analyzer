@@ -1616,10 +1616,17 @@ def _determine_outcome(home_goals, away_goals):
     return "draw"
 
 
-def _fetch_thesportsdb_events(date_str: str) -> list:
+def _fetch_thesportsdb_events(date_str: str, sport: str = "Soccer") -> list:
+    sport_name = {
+        "soccer": "Soccer",
+        "football": "Soccer",
+        "hockey": "Ice Hockey",
+        "basketball": "Basketball",
+        "tennis": "Tennis",
+    }.get((sport or "soccer").lower(), "Soccer")
     try:
         s = requests.Session(); s.trust_env = False
-        r = s.get(f"https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d={date_str}&s=Soccer", timeout=20, proxies=TG_PROXIES)
+        r = s.get(f"https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d={date_str}&s={sport_name}", timeout=20, proxies=TG_PROXIES)
         if r.status_code != 200:
             return []
         return (r.json() or {}).get("events") or []
@@ -1627,12 +1634,46 @@ def _fetch_thesportsdb_events(date_str: str) -> list:
         return []
 
 
+def _resolve_leg_outcome(leg: dict, hs, as_) -> str | None:
+    leg_outcome = str(leg.get("outcome") or "").lower()
+    market = str(leg.get("market") or "win").lower()
+    if leg_outcome in ("over", "under") or market == "total" or "тотал" in leg_outcome:
+        try:
+            total_line = float(leg.get("total_line"))
+        except Exception:
+            # try parse from label
+            m = re.search(r"(\d+(?:[\.,]\d+)?)", str(leg.get("outcome_label") or leg.get("outcome") or ""))
+            total_line = float(m.group(1).replace(",", ".")) if m else None
+        if total_line is None:
+            return None
+        try:
+            total_actual = float(hs) + float(as_)
+        except Exception:
+            return None
+        if abs(total_actual - total_line) < 1e-9:
+            return "push"
+        if "over" in leg_outcome or "больше" in leg_outcome:
+            return "won" if total_actual > total_line else "lost"
+        if "under" in leg_outcome or "меньше" in leg_outcome:
+            return "won" if total_actual < total_line else "lost"
+        return None
+    # win/draw market
+    outcome = _determine_outcome(hs, as_)
+    if outcome is None:
+        return None
+    if leg_outcome in ("1","home","home_win","p1"): leg_outcome_n = "home"
+    elif leg_outcome in ("2","away","away_win","p2"): leg_outcome_n = "away"
+    elif leg_outcome in ("x","draw"): leg_outcome_n = "draw"
+    else:
+        leg_outcome_n = leg_outcome
+    return "won" if leg_outcome_n == outcome else "lost"
+
+
 def _resolve_express_tickets_once() -> None:
     files = sorted(EXPRESS_TICKETS_DIR.glob("*.json"))
     if not files:
         return
     cache = {}
-    changed_any = False
     for fp in files:
         try:
             t = json.loads(fp.read_text(encoding="utf-8"))
@@ -1647,10 +1688,11 @@ def _resolve_express_tickets_once() -> None:
         won_all = True
         for leg in legs:
             if leg.get("result") in ("won", "lost", "push"):
-                if leg.get("result") != "won":
+                if leg.get("result") == "lost":
                     won_all = False
+                if leg.get("result") == "push":
+                    pass
                 continue
-            # try resolve by kickoff date
             kickoff = leg.get("kickoff_iso") or leg.get("kickoff") or ""
             date_str = None
             try:
@@ -1663,16 +1705,17 @@ def _resolve_express_tickets_once() -> None:
             except Exception:
                 date_str = None
             if not date_str:
-                # fallback: created date
                 try:
                     dt = datetime.fromisoformat(str(t.get("created_at")).replace("Z","+00:00"))
                     date_str = dt.strftime("%Y-%m-%d")
                 except Exception:
                     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            events = cache.get(date_str)
+            sport = str(leg.get("sport") or "soccer")
+            cache_key = (date_str, sport.lower())
+            events = cache.get(cache_key)
             if events is None:
-                events = _fetch_thesportsdb_events(date_str)
-                cache[date_str] = events
+                events = _fetch_thesportsdb_events(date_str, sport=sport)
+                cache[cache_key] = events
             home = leg.get("home") or ""
             away = leg.get("away") or ""
             match = None
@@ -1686,23 +1729,14 @@ def _resolve_express_tickets_once() -> None:
                 won_all = False
                 continue
             hs = match.get("intHomeScore"); as_ = match.get("intAwayScore")
-            outcome = _determine_outcome(hs, as_)
-            if outcome is None:
+            result = _resolve_leg_outcome(leg, hs, as_)
+            if result is None:
                 all_resolved = False
                 won_all = False
                 continue
-            # map leg outcome
-            leg_outcome = str(leg.get("outcome") or "").lower()
-            actual = outcome  # home/away/draw
-            # normalize leg outcome names
-            if leg_outcome in ("1","home","home_win","p1"): leg_outcome_n = "home"
-            elif leg_outcome in ("2","away","away_win","p2"): leg_outcome_n = "away"
-            elif leg_outcome in ("x","draw"): leg_outcome_n = "draw"
-            else:
-                leg_outcome_n = leg_outcome
-            leg["result"] = "won" if leg_outcome_n == actual else "lost"
+            leg["result"] = result
             leg["score"] = f"{hs}:{as_}"
-            if leg["result"] != "won":
+            if result == "lost":
                 won_all = False
         if all_resolved:
             t["status"] = "won" if won_all else "lost"
@@ -1712,6 +1746,35 @@ def _resolve_express_tickets_once() -> None:
                 t["notified"] = True
             except Exception as e:
                 print(f"[express_notify] failed: {e}", file=sys.stderr)
+        else:
+            # If match should be finished but we couldn't resolve, notify manually-check status.
+            try:
+                latest_kick = 0
+                for leg in legs:
+                    k = leg.get("kickoff_iso") or ""
+                    try:
+                        if str(k).isdigit():
+                            ts = int(k)
+                        else:
+                            ts = int(datetime.fromisoformat(str(k).replace("Z","+00:00")).timestamp())
+                        latest_kick = max(latest_kick, ts)
+                    except Exception:
+                        pass
+                now_ts = int(datetime.now(timezone.utc).timestamp())
+                if latest_kick and now_ts > latest_kick + 4*3600 and not t.get("notified_unresolved"):
+                    chat_id = t.get("chat_id")
+                    if chat_id:
+                        lines = ["⚠️ <b>Экспресс: нужен ручной чек результата</b>", "", "Не смог автоматически подтвердить итог (имена команд/источник).", ""]
+                        for i, leg in enumerate(legs, 1):
+                            home = leg.get("home") or "?"
+                            away = leg.get("away") or "?"
+                            outcome = leg.get("outcome_label") or leg.get("outcome") or "?"
+                            score = f" ({leg.get('score')})" if leg.get("score") else ""
+                            lines.append(f"{i}. {esc(str(home))} vs {esc(str(away))} — {esc(str(outcome))}{score}")
+                        send_message(int(chat_id), "\n".join(lines))
+                        t["notified_unresolved"] = True
+            except Exception as e:
+                print(f"[express_notify] unresolved notify failed: {e}", file=sys.stderr)
         fp.write_text(json.dumps(t, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
