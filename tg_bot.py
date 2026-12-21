@@ -438,7 +438,10 @@ def get_welcome_text(chat_id) -> str:
         "/backtest — ", _t(chat_id, "d_backtest"), "\n\n",
         "\u2699\ufe0f ", _t(chat_id, "sec_other"),
         "/lang — ", _t(chat_id, "d_lang"), "\n",
-        "/subscribe — ", _t(chat_id, "d_subscribe"), "\n\n",
+        "/subscribe — ", _t(chat_id, "d_subscribe"), "\n",
+        "/invite — ", ("реферальная ссылка" if _get_lang(chat_id)=="ru" else "referral link"), "\n\n",
+        ("👉 <b>Начните бесплатно:</b> /live  /bonuses  /totals  /mma\n" if _get_lang(chat_id)=="ru" else "👉 <b>Start free:</b> /live  /bonuses  /totals  /mma\n"),
+        ("💎 <b>Premium:</b> /value  /signals  /express\n\n" if _get_lang(chat_id)=="ru" else "💎 <b>Premium:</b> /value  /signals  /express\n\n"),
         _t(chat_id, "welcome_footer"),
     ]
     return "".join(lines)
