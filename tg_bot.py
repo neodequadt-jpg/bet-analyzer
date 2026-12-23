@@ -32,7 +32,7 @@ logging.getLogger("requests").setLevel(logging.WARNING)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bookmakers.fonbet_api import fetch_rpl_odds
-from bookmakers.theoddsapi_provider import fetch_pinnacle_epl, fetch_pinnacle_nations_league, fetch_pinnacle_bundesliga, fetch_pinnacle_liga, fetch_pinnacle_serie_a, fetch_odds as fetch_theoddsapi_odds
+from bookmakers.theoddsapi_provider import fetch_odds as fetch_theoddsapi_odds
 from bookmakers.fonbet_api import fetch_nations_odds
 from bookmakers.smarkets_adapter import fetch_smarkets_events
 from bookmakers.fonbet_extended import fetch_events_by_sport, resolve_sport
@@ -1087,25 +1087,26 @@ def build_pipeline(skip_stale_hours: float = 1.0,
         smarkets = []
     # Pinnacle (TheOddsAPI) — sharp book для калибровки consensus
     pinnacle = []
-    try:
-        pinnacle_epl = fetch_pinnacle_epl(ttl=900)
-        pinnacle_buli = fetch_pinnacle_bundesliga(ttl=900)
-        pinnacle_liga = fetch_pinnacle_liga(ttl=900)
-        pinnacle_seriea = fetch_pinnacle_serie_a(ttl=900)
-        pinnacle_nl = fetch_pinnacle_nations_league(ttl=900)
-        # Pinnacle UEL + UECL (overlap with Fonbet extended)
-        pinnacle_uel = fetch_theoddsapi_odds('soccer_uefa_europa_league', bookmakers='pinnacle', ttl=900)
-        pinnacle_uecl = fetch_theoddsapi_odds('soccer_uefa_europa_conference_league', bookmakers='pinnacle', ttl=900)
-        pinnacle_ligue1 = fetch_theoddsapi_odds('soccer_france_ligue_one', bookmakers='pinnacle', ttl=900)
-        pinnacle_ned = fetch_theoddsapi_odds('soccer_netherlands_eredivisie', bookmakers='pinnacle', ttl=900)
-        pinnacle_por = fetch_theoddsapi_odds('soccer_portugal_primeira_liga', bookmakers='pinnacle', ttl=900)
-        pinnacle_ucl = fetch_theoddsapi_odds('soccer_uefa_champs_league', bookmakers='pinnacle', ttl=900)
-        pinnacle_efl = fetch_theoddsapi_odds('soccer_efl_championship', bookmakers='pinnacle', ttl=900)
-        pinnacle = pinnacle_epl + pinnacle_nl + pinnacle_buli + pinnacle_liga + pinnacle_seriea + pinnacle_uel + pinnacle_uecl + pinnacle_ligue1 + pinnacle_ned + pinnacle_por + pinnacle_ucl + pinnacle_efl
-        print(f"[build_pipeline] pinnacle: {len(pinnacle)} events", file=sys.stderr)
-    except Exception as _e:
-        print(f"[build_pipeline] pinnacle FAILED: {_sanitize_error(_e)}", file=sys.stderr)
-        pinnacle = []
+    pinnacle_sports = [
+        "soccer_epl",
+        "soccer_germany_bundesliga",
+        "soccer_spain_la_liga",
+        "soccer_italy_serie_a",
+        "soccer_uefa_nations_league",
+        "soccer_uefa_europa_league",
+        "soccer_uefa_europa_conference_league",
+        "soccer_france_ligue_one",
+        "soccer_netherlands_eredivisie",
+        "soccer_portugal_primeira_liga",
+        "soccer_uefa_champs_league",
+        "soccer_efl_championship",
+    ]
+    for sport_key in pinnacle_sports:
+        try:
+            pinnacle.extend(fetch_theoddsapi_odds(sport_key, bookmakers="pinnacle", ttl=900))
+        except Exception as _e:
+            print(f"[build_pipeline] pinnacle {sport_key} FAILED: {_sanitize_error(_e)}", file=sys.stderr)
+    print(f"[build_pipeline] pinnacle: {len(pinnacle)} events", file=sys.stderr)
     fanline = []
     try:
         from bookmakers.fanline_provider import fetch_fanline_odds

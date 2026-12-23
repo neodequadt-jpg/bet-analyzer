@@ -10,6 +10,7 @@ The Pinnacle source set covered EPL, Bundesliga, La Liga, Serie A, Nations Leagu
 ## Change
 - Request `soccer_uefa_champs_league` (UCL) and `soccer_efl_championship` (EFL Championship).
 - Append their events to the Pinnacle source list.
+- Fetch all Pinnacle sports in one loop with per-source error isolation, so one failed sport no longer discards all others.
 
 ## Verification
 - `py_compile tg_bot.py` -> PASS
