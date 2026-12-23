@@ -143,7 +143,38 @@ class TestHandleCallback(unittest.TestCase):
         self.assertEqual(calls[1][1]["text"], "EXPRESS")
         kb = calls[1][1]["reply_markup"]
         self.assertEqual(kb["inline_keyboard"][0][0]["callback_data"], "justify_last")
-        save_last.assert_called_once()
+        # cmd_express is now responsible for saving the last express payload.
+        save_last.assert_not_called()
+
+    def test_justify_last_shows_saved_leg_evidence(self):
+        calls = []
+        def fake_post(method, json_data=None, timeout=None):
+            calls.append((method, json_data))
+            return {"ok": True}
+        payload = {
+            "chat_id": 42,
+            "text": "EXPRESS",
+            "legs": [{
+                "event": "A vs B",
+                "outcome": "победа A",
+                "odds": 1.5,
+                "evidence": {"available": True, "home": {}, "away": {}, "model_probs": None, "expected_goals": None, "injuries": None},
+                "reason": "ok",
+            }],
+        }
+        with mock.patch.object(tg_bot, "tg_post", fake_post), \
+             mock.patch.object(tg_bot, "TG_ADMIN_IDS", set()), \
+             mock.patch.object(tg_bot, "_rate_check_and_warn", lambda cid: True), \
+             mock.patch.object(tg_bot, "_load_last_express", return_value=payload):
+            tg_bot._handle_callback({
+                "id": "cb5", "data": "justify_last",
+                "message": {"chat": {"id": 42}},
+            })
+        self.assertEqual([m for m, _ in calls], ["answerCallbackQuery", "sendMessage"])
+        text = calls[1][1]["text"]
+        self.assertIn("A vs B", text)
+        self.assertIn("победа A", text)
+        self.assertIn("ok", text)
 
     def test_arb_callback_keeps_main_keyboard(self):
         calls = []

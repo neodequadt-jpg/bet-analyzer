@@ -802,6 +802,29 @@ def _build_match_evidence(home: str, away: str, kickoff=None) -> dict:
         return {"available": False, "reason": "evidence_error"}
 
 
+def _enrich_leg_evidence(leg: dict, events_meta: dict | None = None) -> dict:
+    """Fill missing evidence/reason for an express leg."""
+    if not isinstance(leg, dict) or leg.get("evidence") is not None:
+        return leg
+    home = leg.get("home")
+    away = leg.get("away")
+    kickoff = leg.get("kickoff_iso")
+    if not (home and away and kickoff):
+        meta = (events_meta or {}).get(leg.get("event", "")) if leg.get("event") else None
+        if meta:
+            home = home or meta.get("home")
+            away = away or meta.get("away")
+            kickoff = kickoff or meta.get("kickoff")
+    if home and away and kickoff:
+        leg["evidence"] = _build_match_evidence(home, away, kickoff)
+    if not leg.get("reason"):
+        if isinstance(leg.get("evidence"), dict) and leg["evidence"].get("available"):
+            leg["reason"] = "Есть доказательства (форма/модель)."
+        else:
+            leg["reason"] = "Нет данных по форме/составам — проверить вручную."
+    return leg
+
+
 def _append_evidence_lines(lines: list, evidence: dict | None, *, prefix: str = "   ") -> None:
     """Append compact evidence lines; skip noisy unavailable placeholders."""
     if not isinstance(evidence, dict) or not evidence.get("available"):
@@ -1557,7 +1580,7 @@ def cmd_value() -> tuple[str, dict]:
     return "\n".join(lines), {"inline_keyboard": inline_keyboard}
 
 
-def _today_express_fallback():
+def _today_express_fallback_details():
     """Multi-source express: Fonbet today + sports_data (TheSportsDB/OpenLigaDB/openfootball)."""
     try:
         from bookmakers.fonbet_extended import fetch_real_today
@@ -1628,7 +1651,13 @@ def _today_express_fallback():
             "bookmaker": bk_label,
             "league": ev.get("league", ""),
             "kickoff_label": f"{dt:%d.%m %H:%M}",
+            "home": ev["home"],
+            "away": ev["away"],
+            "kickoff_iso": datetime.fromtimestamp(ev["start_ts"], tz=timezone.utc).isoformat(),
         })
+
+    for leg in legs:
+        _enrich_leg_evidence(leg)
 
     total_odds = 1.0
     for leg in legs:
@@ -1653,7 +1682,15 @@ def _today_express_fallback():
     lines.append("\u2022 \u0420\u0430\u0437\u043c\u0435\u0440 \u0441\u0442\u0430\u0432\u043a\u0438: 0.5% \u0431\u0430\u043d\u043a\u0440\u043e\u043b\u043b\u0430")
     lines.append("")
     lines.append("\u26a0\ufe0f \u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a\u0438: Fonbet + TheSportsDB + OpenLigaDB + openfootball. \u042d\u0442\u043e \u043d\u0435 value-\u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441; \u043f\u0435\u0440\u0435\u0434 \u0441\u0442\u0430\u0432\u043a\u043e\u0439 \u043f\u0440\u043e\u0432\u0435\u0440\u044c \u0441\u043e\u0441\u0442\u0430\u0432\u044b/\u0442\u0440\u0430\u0432\u043c\u044b.")
-    return "\n".join(lines)
+    return "\n".join(lines), legs, round(total_odds, 3)
+
+
+def _today_express_fallback():
+    """Backwards-compatible wrapper returning only the text."""
+    details = _today_express_fallback_details()
+    if details is None:
+        return None
+    return details[0]
 
 
 EXPRESS_TICKETS_DIR = Path("data/express_tickets")
@@ -1966,13 +2003,17 @@ def cmd_express(chat_id: int = 0) -> str:
         for r in results
     )
     if not _has_today:
-        fb = _today_express_fallback()
-        if fb:
-            return fb
+        fb = _today_express_fallback_details()
+        if fb is not None:
+            text, legs, total_odds = fb
+            _save_last_express(chat_id, text, legs, total_odds)
+            return text
     if len(results) < 2:
-        fb = _today_express_fallback()
-        if fb:
-            return fb
+        fb = _today_express_fallback_details()
+        if fb is not None:
+            text, legs, total_odds = fb
+            _save_last_express(chat_id, text, legs, total_odds)
+            return text
     # PRIORITY 1: value-bets для экспресса (ev > 3%, odds 1.5-15, разные матчи)
     value_legs = []
     seen_matches = set()
@@ -2065,6 +2106,10 @@ def cmd_express(chat_id: int = 0) -> str:
             _save_express_ticket(chat_id, top3, total_odds)
         except Exception as _e:
             print(f"[express_ticket] save failed: {_sanitize_error(_e)}", file=sys.stderr)
+        try:
+            _save_last_express(chat_id, "\n".join(lines), top3, total_odds)
+        except Exception:
+            pass
         return "\n".join(lines)
 
     # FALLBACK: consensus picks
@@ -2181,6 +2226,9 @@ def cmd_express(chat_id: int = 0) -> str:
                     "deal_score": int((best.get("confidence") or 0) * 100),
                     "evidence": _evd,
                     "reason": reason,
+                    "home": ev["home"],
+                    "away": ev["away"],
+                    "kickoff_iso": ev.get("kickoff", ""),
                 })
                 seen.add(label)
         # Prefer justified legs (stats/model available), then lower odds.
@@ -2209,7 +2257,13 @@ def cmd_express(chat_id: int = 0) -> str:
                 ),
             }
 
-    return format_express(express, events_meta)
+    text = format_express(express, events_meta)
+    if isinstance(express, dict) and express.get("legs"):
+        try:
+            _save_last_express(chat_id, text, express["legs"], express.get("total_odds") or 0.0)
+        except Exception:
+            pass
+    return text
 
 def cmd_report() -> str:
     results = build_pipeline()
@@ -2998,10 +3052,6 @@ def dispatch(command: str) -> str:
         return cmd_backtest()
     if command == "/express":
         text = cmd_express(_LAST_CHAT_ID)
-        try:
-            _save_last_express(_LAST_CHAT_ID, text, None, None)
-        except Exception:
-            pass
         send_message(_LAST_CHAT_ID, text, reply_markup=_express_keyboard())
         return ""
     if command == "/report":
@@ -3164,6 +3214,9 @@ def _handle_callback(cb):
             reply, ticket_legs, total_odds = built
         else:
             reply = built
+        if isinstance(ticket_legs, list):
+            for leg in ticket_legs:
+                _enrich_leg_evidence(leg)
         if not reply:
             if market == "total":
                 reply = "\u26a0\ufe0f \u041d\u0435\u0434\u043e\u0441\u0442\u0430\u0442\u043e\u0447\u043d\u043e \u043c\u0430\u0442\u0447\u0435\u0439 \u0441 \u0442\u043e\u0442\u0430\u043b\u0430\u043c\u0438 \u0434\u043b\u044f \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441\u0430."
