@@ -251,9 +251,9 @@ def _parse_dom_text_cards(cards: list[dict]) -> list[OddsEvent]:
                 odds_home=home_odds,
                 odds_draw=draw_odds,
                 odds_away=away_odds,
-                odds_total_over=None,
-                odds_total_under=None,
-                total_line=None,
+                odds_total_over=_as_float(c.get("totalOver")),
+                odds_total_under=_as_float(c.get("totalUnder")),
+                total_line=_as_float(c.get("totalLine")),
             ))
         except Exception:
             continue
@@ -338,7 +338,26 @@ def fetch_winline_odds_via_playwright(max_events: int = 200, timeout_ms: int = 3
                     let time = '';
                     const timeEl = card.querySelector('[class*="time"], [class*="date"], .card__time');
                     if (timeEl) time = txt(timeEl);
-                    results.push({names, odds: generic.slice(0,3), time, league});
+                    // totals (optional)
+                    let totalOver = '', totalUnder = '', totalLine = '';
+                    const totalBtns = Array.from(block.querySelectorAll('[class*="total2"]'))
+                        .map(e => txt(e)).filter(t => t && t !== '-');
+                    const mids = Array.from(block.querySelectorAll('[class*="coefficient-middle"]'))
+                        .map(e => txt(e));
+                    // find middle that looks like a plain total line (e.g. "2.5")
+                    for (const m of mids) {
+                        const mm = m.match(/([0-9]+(?:\.[0-9]+)?)/);
+                        if (mm && totalBtns.length >= 2) {
+                            // heuristic: total line usually between 0.5 and 10.5
+                            const v = parseFloat(mm[1]);
+                            if (v >= 0.5 && v <= 10.5) { totalLine = mm[1]; break; }
+                        }
+                    }
+                    if (totalBtns.length >= 2 && totalLine) {
+                        totalOver = totalBtns[0];
+                        totalUnder = totalBtns[1];
+                    }
+                    results.push({names, odds: generic.slice(0,3), time, league, totalOver, totalUnder, totalLine});
                 }
                 return results;
             }""")

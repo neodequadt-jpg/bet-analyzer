@@ -104,6 +104,16 @@ class TestParseDomTextCards:
         assert events[0].odds_away == 2.75
         assert events[1].odds_home == 1.5
 
+    def test_parses_cards_with_totals(self):
+        cards = [
+            {"names": ["A", "B"], "odds": ["2.0", "3.2", "3.8"], "league": "L", "totalOver": "1.85", "totalUnder": "1.95", "totalLine": "2.5"},
+        ]
+        events = _parse_dom_text_cards(cards)
+        assert len(events) == 1
+        assert events[0].odds_total_over == 1.85
+        assert events[0].odds_total_under == 1.95
+        assert events[0].total_line == 2.5
+
     def test_skips_bad_cards(self):
         cards = [
             {"names": ["A"], "odds": ["2.0", "3.0", "4.0"]},
