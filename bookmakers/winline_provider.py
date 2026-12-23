@@ -216,6 +216,142 @@ def _parse_payload(data) -> list[OddsEvent]:
     return out
 
 
+def _parse_dom_text_cards(cards: list[dict]) -> list[OddsEvent]:
+    """Parse DOM-extracted card dicts into OddsEvent list."""
+    out = []
+    for c in cards:
+        try:
+            names = c.get("names") or []
+            if len(names) < 2:
+                continue
+            home, away = str(names[0]).strip(), str(names[1]).strip()
+            if not home or not away or home == away:
+                continue
+            odds = c.get("odds") or []
+            nums = []
+            for v in odds:
+                f = _as_float(v)
+                if f is not None:
+                    nums.append(f)
+            if len(nums) < 3:
+                continue
+            # generic3 is usually [1, X, 2]
+            home_odds, draw_odds, away_odds = nums[0], nums[1], nums[2]
+            kickoff = _parse_iso(c.get("time") or "")
+            league = str(c.get("league") or "")
+            event_id = str(c.get("id") or f"winline:{home}:{away}:{kickoff}")
+            out.append(OddsEvent(
+                event_id=event_id,
+                sport="football",
+                league=league,
+                home=home,
+                away=away,
+                kickoff_iso=kickoff,
+                bookmaker="Winline",
+                odds_home=home_odds,
+                odds_draw=draw_odds,
+                odds_away=away_odds,
+                odds_total_over=None,
+                odds_total_under=None,
+                total_line=None,
+            ))
+        except Exception:
+            continue
+    return out
+
+
+def fetch_winline_odds_via_playwright(max_events: int = 200, timeout_ms: int = 30000) -> list[OddsEvent]:
+    """Best-effort DOM scrape via Playwright + system chromium.
+
+    Used only when playwright is installed and a chromium binary is available.
+    """
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception:
+        return []
+
+    executable = None
+    for candidate in ("/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"):
+        if Path(candidate).exists():
+            executable = candidate
+            break
+    if not executable:
+        return []
+
+    cards = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=executable, headless=True)
+            context = browser.new_context(
+                locale="ru-RU",
+                viewport={"width": 1400, "height": 900},
+                user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                           "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            )
+            page = context.new_page()
+            try:
+                page.goto("https://winline.ru/stavki/sport/futbol", wait_until="domcontentloaded", timeout=timeout_ms)
+            except Exception:
+                pass
+            page.wait_for_timeout(8000)
+            try:
+                page.mouse.wheel(0, 1200)
+                page.wait_for_timeout(1500)
+            except Exception:
+                pass
+            cards = page.evaluate(r"""() => {
+                function txt(el){ return (el.innerText||'').trim().replace(/\s+/g,' '); }
+                function cls(el){ return (el.className||'').toString(); }
+                const blocks = Array.from(document.querySelectorAll('.card__coeffs')).filter(b => {
+                    const parent = b.parentElement;
+                    const pc = parent ? cls(parent) : '';
+                    if (pc.includes('body--second') || pc.includes('second')) return false;
+                    return true;
+                });
+                const results = [];
+                const seen = new Set();
+                for (const block of blocks) {
+                    const generic = Array.from(block.querySelectorAll('[class*="generic3"]'))
+                        .map(e => txt(e)).filter(t => t && t !== '-');
+                    if (generic.length < 3) continue;
+                    let card = block;
+                    for (let i=0; i<12 && card.parentElement; i++) {
+                        card = card.parentElement;
+                        const c = cls(card);
+                        if (/\bcard\b/.test(c) && !c.includes('card__')) break;
+                    }
+                    let names = Array.from(card.querySelectorAll('.name.ng-star-inserted, .body-left__names .name, [class*="competitor-name"]'))
+                        .map(e => txt(e))
+                        .filter(t => t && t.length >= 2 && t.length <= 60 && !/^[0-9.:+\-]+$/.test(t));
+                    names = names.filter((v,i,a)=>a.indexOf(v)===i).slice(0,2);
+                    if (names.length < 2) continue;
+                    const key = names[0] + '|' + names[1];
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    let league = '';
+                    let tRoot = card;
+                    for (let i=0; i<10 && tRoot.parentElement; i++) {
+                        tRoot = tRoot.parentElement;
+                        const title = tRoot.querySelector('.block-tournament-header__title');
+                        if (title) { league = txt(title); break; }
+                    }
+                    let time = '';
+                    const timeEl = card.querySelector('[class*="time"], [class*="date"], .card__time');
+                    if (timeEl) time = txt(timeEl);
+                    results.push({names, odds: generic.slice(0,3), time, league});
+                }
+                return results;
+            }""")
+            context.close()
+            browser.close()
+    except Exception as e:
+        logger.warning("Winline playwright fetch failed: %s", e)
+        print(f"[winline] playwright fetch failed: {e}", flush=True)
+        return []
+
+    return _parse_dom_text_cards(cards)[:max_events]
+
+
 def fetch_winline_odds(ttl: int = DEFAULT_TTL, max_events: int = 200) -> list[OddsEvent]:
     """Fetch football odds from Winline (best-effort, cached)."""
     cached = _read_cache(ttl)
@@ -245,6 +381,18 @@ def fetch_winline_odds(ttl: int = DEFAULT_TTL, max_events: int = 200) -> list[Od
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"
             continue
+
+    # Fallback: Playwright DOM scrape (real rendered odds) when available.
+    pw_events = fetch_winline_odds_via_playwright(max_events=max_events)
+    if pw_events:
+        _write_cache([{
+            "id": e.event_id, "sport": e.sport, "league": e.league,
+            "home": e.home, "away": e.away, "kickoff_iso": e.kickoff_iso,
+            "odds": {"home": e.odds_home, "draw": e.odds_draw, "away": e.odds_away,
+                     "over": e.odds_total_over, "under": e.odds_total_under, "line": e.total_line},
+        } for e in pw_events])
+        logger.info("Winline: %d events via playwright", len(pw_events))
+        return pw_events
 
     if last_err:
         logger.warning("Winline fetch failed: %s", last_err)

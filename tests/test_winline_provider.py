@@ -1,7 +1,7 @@
 import json
 from unittest import mock
 
-from bookmakers.winline_provider import _normalize_event, _parse_payload, fetch_winline_odds
+from bookmakers.winline_provider import _normalize_event, _parse_payload, fetch_winline_odds, _parse_dom_text_cards
 
 
 class TestNormalizeEvent:
@@ -85,6 +85,29 @@ class TestFetchWinlineOdds:
         fake_session.get.return_value = fake_resp
         with mock.patch("bookmakers.winline_provider.CACHE_FILE", cache), \
              mock.patch("bookmakers.winline_provider._get_session", return_value=fake_session), \
-             mock.patch("bookmakers.winline_provider.CANDIDATE_URLS", ["https://example.test/line"]):
+             mock.patch("bookmakers.winline_provider.CANDIDATE_URLS", ["https://example.test/line"]), \
+             mock.patch("bookmakers.winline_provider.fetch_winline_odds_via_playwright", return_value=[]):
             events = fetch_winline_odds(ttl=0)
         assert events == []
+
+
+class TestParseDomTextCards:
+    def test_parses_cards(self):
+        cards = [
+            {"names": ["A", "B"], "odds": ["2.35", "3.35", "2.75"], "league": "L1", "time": "1Т 2'"},
+            {"names": ["C", "D"], "odds": ["1.5", "4.0", "6.0"], "league": "L2", "time": ""},
+        ]
+        events = _parse_dom_text_cards(cards)
+        assert len(events) == 2
+        assert events[0].bookmaker == "Winline"
+        assert events[0].home == "A"
+        assert events[0].odds_away == 2.75
+        assert events[1].odds_home == 1.5
+
+    def test_skips_bad_cards(self):
+        cards = [
+            {"names": ["A"], "odds": ["2.0", "3.0", "4.0"]},
+            {"names": ["A", "B"], "odds": ["2.0", "3.0"]},
+            {"names": ["A", "B"], "odds": ["1.0", "3.0", "4.0"]},  # odds <= 1 filtered
+        ]
+        assert _parse_dom_text_cards(cards) == []
