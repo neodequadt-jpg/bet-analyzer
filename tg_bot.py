@@ -1099,7 +1099,9 @@ def build_pipeline(skip_stale_hours: float = 1.0,
         pinnacle_ligue1 = fetch_theoddsapi_odds('soccer_france_ligue_one', bookmakers='pinnacle', ttl=900)
         pinnacle_ned = fetch_theoddsapi_odds('soccer_netherlands_eredivisie', bookmakers='pinnacle', ttl=900)
         pinnacle_por = fetch_theoddsapi_odds('soccer_portugal_primeira_liga', bookmakers='pinnacle', ttl=900)
-        pinnacle = pinnacle_epl + pinnacle_nl + pinnacle_buli + pinnacle_liga + pinnacle_seriea + pinnacle_uel + pinnacle_uecl + pinnacle_ligue1 + pinnacle_ned + pinnacle_por
+        pinnacle_ucl = fetch_theoddsapi_odds('soccer_uefa_champs_league', bookmakers='pinnacle', ttl=900)
+        pinnacle_efl = fetch_theoddsapi_odds('soccer_efl_championship', bookmakers='pinnacle', ttl=900)
+        pinnacle = pinnacle_epl + pinnacle_nl + pinnacle_buli + pinnacle_liga + pinnacle_seriea + pinnacle_uel + pinnacle_uecl + pinnacle_ligue1 + pinnacle_ned + pinnacle_por + pinnacle_ucl + pinnacle_efl
         print(f"[build_pipeline] pinnacle: {len(pinnacle)} events", file=sys.stderr)
     except Exception as _e:
         print(f"[build_pipeline] pinnacle FAILED: {_sanitize_error(_e)}", file=sys.stderr)
