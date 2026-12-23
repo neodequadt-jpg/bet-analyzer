@@ -1079,7 +1079,7 @@ def build_pipeline(skip_stale_hours: float = 1.0,
     smarkets = []
     try:
         import traceback
-        smarkets = fetch_smarkets_events(hours=24, max_events=10, deadline_sec=25)
+        smarkets = fetch_smarkets_events(hours=72, max_events=30, deadline_sec=40)
         print(f"[build_pipeline] smarkets events: {len(smarkets)}", file=sys.stderr)
     except Exception as _e:
         print(f"[build_pipeline] smarkets FAILED: {type(_e).__name__}: {_sanitize_error(_e)}", file=sys.stderr)
@@ -1097,7 +1097,9 @@ def build_pipeline(skip_stale_hours: float = 1.0,
         pinnacle_uel = fetch_theoddsapi_odds('soccer_uefa_europa_league', bookmakers='pinnacle', ttl=900)
         pinnacle_uecl = fetch_theoddsapi_odds('soccer_uefa_europa_conference_league', bookmakers='pinnacle', ttl=900)
         pinnacle_ligue1 = fetch_theoddsapi_odds('soccer_france_ligue_one', bookmakers='pinnacle', ttl=900)
-        pinnacle = pinnacle_epl + pinnacle_nl + pinnacle_buli + pinnacle_liga + pinnacle_seriea + pinnacle_uel + pinnacle_uecl + pinnacle_ligue1
+        pinnacle_ned = fetch_theoddsapi_odds('soccer_netherlands_eredivisie', bookmakers='pinnacle', ttl=900)
+        pinnacle_por = fetch_theoddsapi_odds('soccer_portugal_primeira_liga', bookmakers='pinnacle', ttl=900)
+        pinnacle = pinnacle_epl + pinnacle_nl + pinnacle_buli + pinnacle_liga + pinnacle_seriea + pinnacle_uel + pinnacle_uecl + pinnacle_ligue1 + pinnacle_ned + pinnacle_por
         print(f"[build_pipeline] pinnacle: {len(pinnacle)} events", file=sys.stderr)
     except Exception as _e:
         print(f"[build_pipeline] pinnacle FAILED: {_sanitize_error(_e)}", file=sys.stderr)
