@@ -790,6 +790,30 @@ def _sport_emoji(sport) -> str:
     return SPORT_EMOJI.get(str(sport or "").lower(), "")
 
 
+def _build_match_evidence(home: str, away: str, kickoff=None) -> dict:
+    """Best-effort pre-match evidence (form/home-away/rest/injuries).
+
+    Never raises: missing data must not break /express.
+    """
+    try:
+        from scoring.team_form import build_evidence_for_event
+        return build_evidence_for_event(home, away, kickoff)
+    except Exception:
+        return {"available": False, "reason": "evidence_error"}
+
+
+def _append_evidence_lines(lines: list, evidence: dict | None, *, prefix: str = "   ") -> None:
+    """Append compact evidence lines; skip noisy unavailable placeholders."""
+    if not isinstance(evidence, dict) or not evidence.get("available"):
+        return
+    try:
+        from scoring.team_form import format_evidence_ru
+        for line in format_evidence_ru(evidence):
+            lines.append(prefix + str(line))
+    except Exception:
+        return
+
+
 def format_express(express: dict, events_meta: dict | None = None) -> str:
     """Render an ExpressBuilder result as plain human-readable HTML.
 
@@ -831,6 +855,13 @@ def format_express(express: dict, events_meta: dict | None = None) -> str:
             f"   @ {esc(leg.get('bookmaker', '?'))}  <b>{esc(leg.get('odds', '?'))}</b>"
             f"  (deal {esc(leg.get('deal_score', '?'))})"
         )
+        evd = leg.get("evidence")
+        if not evd:
+            evd = (meta_by_label.get(event_str.strip()) or {}).get("evidence")
+        _append_evidence_lines(parts, evd, prefix="   ")
+        reason = leg.get("reason")
+        if reason:
+            parts.append("   📝 " + esc(str(reason)))
         parts.append("")  # blank line between legs
 
     parts += [
@@ -1383,6 +1414,21 @@ def cmd_totals(argv: list[str], chat_id=None) -> str:
         name = "все спорты"
     else:
         name = _SPORT_NAMES.get(resolve_sport(token), token)
+    # Pinnacle totals (cache-only, no API quota) for comparison/consensus
+    pinn_totals = {}
+    try:
+        from bookmakers.theoddsapi_provider import fetch_odds as _fetch_odds_cached
+        from bookmakers.normalizer import normalize_team as _norm_team
+        for _sk in ["soccer_epl","soccer_germany_bundesliga","soccer_spain_la_liga","soccer_italy_serie_a","soccer_france_ligue_one","soccer_uefa_europa_league","soccer_uefa_europa_conference_league","soccer_netherlands_eredivisie","soccer_portugal_primeira_liga"]:
+            try:
+                for _e in _fetch_odds_cached(_sk, bookmakers="pinnacle", markets="h2h,totals", ttl=999999):
+                    if _e.odds_total_over and _e.odds_total_under and _e.total_line:
+                        pinn_totals[(_norm_team(_e.home), _norm_team(_e.away))] = _e
+            except Exception:
+                continue
+    except Exception:
+        pinn_totals = {}
+
     lines = [f"<b>{_t(chat_id, 'totals_header', sport=esc(name), hours=hours)}</b>", ""]
     for ev in events[:30]:
         dt = datetime.fromtimestamp(ev["start_ts"], tz=tz_msk)
@@ -1394,6 +1440,37 @@ def cmd_totals(argv: list[str], chat_id=None) -> str:
         if ev.get("league"):
             lines.append(f"   {esc(ev['league'])}")
         lines.append(f"   {_total_line_text(ev)}")
+        # Pinnacle totals consensus/comparison
+        try:
+            from bookmakers.normalizer import normalize_team as _norm_team2
+            pe = pinn_totals.get((_norm_team2(ev.get('home','')), _norm_team2(ev.get('away',''))))
+            if pe:
+                lines.append(f"   Pinnacle: ТБ {_format_odds(pe.odds_total_over)} / ТМ {_format_odds(pe.odds_total_under)} (линию {pe.total_line})")
+                # simple consensus if same line
+                if ev.get('total_line') is not None and float(ev['total_line']) == float(pe.total_line):
+                    co = round((float(ev['odds_total_over']) + float(pe.odds_total_over)) / 2, 3)
+                    cu = round((float(ev['odds_total_under']) + float(pe.odds_total_under)) / 2, 3)
+                    lines.append(f"   Консенсус (Fonbet+Pinnacle): ТБ {co} / ТМ {cu}")
+        except Exception:
+            pass
+        try:
+            from scoring.team_form import build_evidence_for_event, poisson_1x2
+            evd = build_evidence_for_event(ev.get('home',''), ev.get('away',''), ev.get('start_ts'))
+            eg = (evd or {}).get('expected_goals') if isinstance(evd, dict) else None
+            tl = ev.get('total_line')
+            if eg and tl is not None:
+                # Poisson total probability approximation
+                lam = float(eg.get('home',0)) + float(eg.get('away',0))
+                # compute P(total > line) by summing Poisson(lam)
+                import math
+                line = float(tl)
+                # for .5 lines
+                threshold = int(math.floor(line + 0.5))
+                p_under = sum(math.exp(-lam)*lam**k/math.factorial(k) for k in range(0, threshold))
+                p_over = 1.0 - p_under
+                lines.append(f"   Модель xG {eg.get('home',0):.2f}+{eg.get('away',0):.2f}={lam:.2f}: ТБ {p_over*100:.0f}% / ТМ {p_under*100:.0f}%")
+        except Exception:
+            pass
         lines.append("")
     lines.append(_t(chat_id, "live_total", n=len(events)))
     return "\n".join(lines)
@@ -1456,6 +1533,7 @@ def cmd_value() -> tuple[str, dict]:
             f"\U0001F3C6 <b>{esc(ev['home'])}</b> vs <b>{esc(ev['away'])}</b> "
             f"({esc(ev['league'])}) · {delta}"
         )
+        _evd = _build_match_evidence(ev.get("home",""), ev.get("away",""), ev.get("kickoff"))
         for vb in item["value_bets"]:
             vb_label = _human_outcome(vb["outcome"], ev["home"], ev["away"])
             lines.append(
@@ -1467,6 +1545,7 @@ def cmd_value() -> tuple[str, dict]:
             )
             if vb.get("reasons"):
                 lines.append("    " + esc("; ".join(vb["reasons"])))
+        _append_evidence_lines(lines, _evd, prefix="    ")
     if n_bets == 0:
         lines.append("")
         if n_matches == 0:
@@ -1560,34 +1639,91 @@ def _today_express_fallback():
 
     lines = ["\U0001F3AF <b>\u042D\u041a\u0421\u041f\u0420\u0415\u0421\u0421 \u043d\u0430 \u0441\u0435\u0433\u043e\u0434\u043d\u044f</b> (" + str(len(legs)) + " \u0438\u0441\u0445\u043e\u0434\u0430)", ""]
     for i, leg in enumerate(legs, 1):
-        lines.append(f"{i}. \u26bd <b>{leg['event']}</b> ({leg['kickoff_label']}) \u2014 {leg['outcome']}")
-        lines.append(f"   @ {leg['bookmaker']} <b>{leg['odds']}</b>")
-        lines.append(f"   {leg['league'][:55]}")
+        lines.append(f"{i}. \u26bd <b>{esc(str(leg['event']))}</b> ({esc(str(leg['kickoff_label']))}) \u2014 {esc(str(leg['outcome']))}")
+        lines.append(f"   @ {esc(str(leg['bookmaker']))} <b>{esc(str(leg['odds']))}</b>")
+        if leg.get('league'):
+            lines.append(f"   {esc(str(leg['league'])[:55])}")
+        evd = leg.get("evidence") or _build_match_evidence(leg.get('home', ''), leg.get('away', ''), leg.get('start_ts'))
+        _append_evidence_lines(lines, evd, prefix="   ")
+        if not (isinstance(evd, dict) and evd.get('available')):
+            lines.append("   \u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0430/\u0441\u043e\u0441\u0442\u0430\u0432\u044b: \u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u043f\u043e \u044d\u0442\u043e\u043c\u0443 \u043c\u0430\u0442\u0447\u0443 \u2014 \u043f\u043b\u0435\u0447\u043e \u043d\u0435 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u043e \u043c\u043e\u0434\u0435\u043b\u044c\u044e.")
         lines.append("")
     lines.append("\U0001F4CA <b>\u0418\u0442\u043e\u0433\u043e:</b>")
     lines.append(f"\u2022 \u041a\u043e\u044d\u0444\u0444\u0438\u0446\u0438\u0435\u043d\u0442: {round(total_odds, 2)}")
     lines.append("\u2022 \u0420\u0430\u0437\u043c\u0435\u0440 \u0441\u0442\u0430\u0432\u043a\u0438: 0.5% \u0431\u0430\u043d\u043a\u0440\u043e\u043b\u043b\u0430")
     lines.append("")
-    lines.append("\u26a0\ufe0f \u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a\u0438: Fonbet + TheSportsDB + OpenLigaDB + openfootball.")
+    lines.append("\u26a0\ufe0f \u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a\u0438: Fonbet + TheSportsDB + OpenLigaDB + openfootball. \u042d\u0442\u043e \u043d\u0435 value-\u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441; \u043f\u0435\u0440\u0435\u0434 \u0441\u0442\u0430\u0432\u043a\u043e\u0439 \u043f\u0440\u043e\u0432\u0435\u0440\u044c \u0441\u043e\u0441\u0442\u0430\u0432\u044b/\u0442\u0440\u0430\u0432\u043c\u044b.")
     return "\n".join(lines)
-
 
 
 EXPRESS_TICKETS_DIR = Path("data/express_tickets")
 EXPRESS_TICKETS_DIR.mkdir(parents=True, exist_ok=True)
+LAST_EXPRESS_DIR = Path("data/last_express")
+LAST_EXPRESS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _save_last_express(chat_id: int, text: str, legs: list | None = None, total_odds: float | None = None) -> None:
+    if not chat_id or not text:
+        return
+    payload = {
+        "chat_id": int(chat_id),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "text": text,
+        "legs": legs or [],
+        "total_odds": total_odds,
+    }
+    (LAST_EXPRESS_DIR / f"{int(chat_id)}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _load_last_express(chat_id: int) -> dict | None:
+    p = LAST_EXPRESS_DIR / f"{int(chat_id)}.json"
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _express_keyboard() -> dict:
+    return {"inline_keyboard": [[{"text": "📝 Обосновать", "callback_data": "justify_last"}]]}
 
 def _save_express_ticket(chat_id: int, legs: list, total_odds: float) -> None:
     if not chat_id or not legs:
         return
+    enriched = []
+    for leg in legs:
+        d = dict(leg)
+        evd = d.get("evidence")
+        if isinstance(evd, dict) and evd.get("available"):
+            mp = evd.get("model_probs") or {}
+            oc = str(d.get("outcome") or "").lower()
+            oc_norm = {"1": "home", "home": "home", "home_win": "home", "p1": "home",
+                       "2": "away", "away": "away", "away_win": "away", "p2": "away",
+                       "x": "draw", "draw": "draw"}.get(oc, oc)
+            if isinstance(mp.get(oc_norm), (int, float)):
+                d["model_prob"] = round(float(mp[oc_norm]), 4)
+            if mp:
+                d["model_probs"] = mp
+            eg = evd.get("expected_goals")
+            if eg:
+                d["expected_goals"] = eg
+            d["evidence_snapshot"] = {
+                "home_form": ((evd.get("home") or {}).get("form") or {}).get("results"),
+                "away_form": ((evd.get("away") or {}).get("form") or {}).get("results"),
+                "home_rest_days": (evd.get("home") or {}).get("rest_days"),
+                "away_rest_days": (evd.get("away") or {}).get("rest_days"),
+            }
+        enriched.append(d)
     ticket = {
         "chat_id": int(chat_id),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "pending",
         "notified": False,
         "total_odds": round(float(total_odds), 3),
-        "legs": legs,
+        "legs": enriched,
     }
-    name = f"{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{int(chat_id)}_{abs(hash(json.dumps(legs, ensure_ascii=False)))%10**8}.json"
+    name = f"{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{int(chat_id)}_{abs(hash(json.dumps(enriched, ensure_ascii=False)))%10**8}.json"
     (EXPRESS_TICKETS_DIR / name).write_text(json.dumps(ticket, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -1846,6 +1982,7 @@ def cmd_express(chat_id: int = 0) -> str:
             from datetime import datetime as _dt, timezone as _tz, timedelta as _td
             _msk = _tz(_td(hours=3))
             _kick = f"{_dt.fromtimestamp(k_ts, tz=_msk):%d.%m %H:%M}" if k_ts else "?"
+            _evd = _build_match_evidence(ev_meta.get('home',''), ev_meta.get('away',''), ev_meta.get('kickoff'))
             value_legs.append({
                 'event': ev_label,
                 'home': ev_meta.get('home',''),
@@ -1859,6 +1996,13 @@ def cmd_express(chat_id: int = 0) -> str:
                 'league': ev_meta.get('league', ''),
                 'kickoff_label': _kick,
                 'deal_score': best.get('deal_score', 0),
+                'evidence': _evd,
+                'reason': (
+                    f"форма {ev_meta.get('home','')}: {((_evd.get('home') or {}).get('form') or {}).get('results','?')}; "
+                    f"форма {ev_meta.get('away','')}: {((_evd.get('away') or {}).get('form') or {}).get('results','?')}"
+                    if isinstance(_evd, dict) and _evd.get('available') else
+                    'Нет данных по форме/составам — проверить вручную.'
+                ),
             })
         # cap total odds at 25 (3 legs of ~2.8)
         current_total = 1.0
@@ -1871,8 +2015,12 @@ def cmd_express(chat_id: int = 0) -> str:
 
     if len(value_legs) >= 2:
         # Сортируем по EV
-        # Приоритет: high EV + low odds (sure value)
-        value_legs.sort(key=lambda x: (x['odds'], -x['ev']))
+        # Приоритет: есть обоснование (форма/модель) -> high EV + low odds
+        value_legs.sort(key=lambda x: (
+            0 if isinstance(x.get('evidence'), dict) and x['evidence'].get('available') else 1,
+            x['odds'],
+            -x['ev'],
+        ))
         top3 = value_legs[:3]
         total_odds = 1.0
         for leg in top3:
@@ -1881,11 +2029,14 @@ def cmd_express(chat_id: int = 0) -> str:
         for i, leg in enumerate(top3, 1):
             home_l, away_l = _event_teams(leg['event'])
             leg_label = _human_outcome(leg['outcome'], home_l, away_l)
-            lines.append(f"{i}. <b>{leg['event']}</b> ({leg['kickoff_label']})")
-            lines.append(f"   — {esc(leg_label)} @ <b>{leg['odds']}</b> ({leg['bookmaker']})")
+            lines.append(f"{i}. <b>{esc(str(leg['event']))}</b> ({esc(str(leg['kickoff_label']))})")
+            lines.append(f"   — {esc(leg_label)} @ <b>{esc(str(leg['odds']))}</b> ({esc(str(leg['bookmaker']))})")
             lines.append(f"   EV <b>+{leg['ev']*100:.1f}%</b> | Kelly {leg['kelly']*100:.2f}%")
             if leg['league']:
-                lines.append(f"   {leg['league'][:50]}")
+                lines.append(f"   {esc(str(leg['league'])[:50])}")
+            _append_evidence_lines(lines, leg.get('evidence'), prefix="   ")
+            if leg.get('reason'):
+                lines.append(f"   \U0001F4DD {esc(str(leg['reason']))}")
             lines.append("")
         lines.append(f"\U0001F4CA <b>Итого:</b>")
         lines.append(f"• Коэффициент: <b>{round(total_odds, 2)}</b>")
@@ -1928,12 +2079,14 @@ def cmd_express(chat_id: int = 0) -> str:
     for idx, item in enumerate(results, start=1):
         ev = item["event"]
         eid = f"match_{idx}"
+        _evd = _build_match_evidence(ev["home"], ev["away"], ev.get("kickoff"))
         events_meta[eid] = {
             "home": ev["home"],
             "away": ev["away"],
             "league": ev["league"],
             "sport": ev.get("sport", ""),
             "kickoff": ev.get("kickoff", ""),
+            "evidence": _evd,
         }
         # value-bets (strict)
         for vb in item["value_bets"]:
@@ -1969,11 +2122,9 @@ def cmd_express(chat_id: int = 0) -> str:
     # Deterministic favorites fallback: if AI refused but we have >=2 matches,
     # build express from lowest-odds (favorites) ourselves.
     if len(express.get("legs") or []) < 2 and len(results) >= 2:
-        legs = []
+        candidates = []
         seen = set()
         for item in results:
-            if len(legs) >= 3:
-                break
             ev = item["event"]
             label = f"{ev['home']} vs {ev['away']}"
             if label in seen:
@@ -1989,15 +2140,39 @@ def cmd_express(chat_id: int = 0) -> str:
                         "confidence": c.get("confidence", 0),
                     }
             if best:
-                legs.append({
+                _evd = _build_match_evidence(ev["home"], ev["away"], ev.get("kickoff"))
+                reason_parts = []
+                if isinstance(_evd, dict) and _evd.get("available"):
+                    mp = _evd.get("model_probs") or {}
+                    if mp:
+                        oc = best["outcome"]
+                        p = mp.get(oc)
+                        if isinstance(p, (int, float)):
+                            reason_parts.append(f"модель {oc} {p*100:.0f}%")
+                    h = (_evd.get("home") or {}).get("form") or {}
+                    a = (_evd.get("away") or {}).get("form") or {}
+                    if h.get("matches"):
+                        reason_parts.append(f"форма дома {h.get('points',0)} очк/5")
+                    if a.get("matches"):
+                        reason_parts.append(f"форма гостей {a.get('points',0)} очк/5")
+                reason = "; ".join(reason_parts) if reason_parts else "нет данных по форме/составам — проверить вручную"
+                candidates.append({
                     "event": label,
                     "outcome": best["outcome"],
                     "bookmaker": best["bookmaker"],
                     "odds": best["odds"],
                     "ev": 0.0,
                     "deal_score": int((best.get("confidence") or 0) * 100),
+                    "evidence": _evd,
+                    "reason": reason,
                 })
                 seen.add(label)
+        # Prefer justified legs (stats/model available), then lower odds.
+        candidates.sort(key=lambda x: (
+            0 if isinstance(x.get("evidence"), dict) and x["evidence"].get("available") else 1,
+            float(x.get("odds") or 999),
+        ))
+        legs = candidates[:3]
 
         if len(legs) >= 2:
             total_odds = 1.0
@@ -2012,10 +2187,9 @@ def cmd_express(chat_id: int = 0) -> str:
                 "total_ev": 0.0,
                 "stake_pct": 0.5,
                 "rationale": (
-                    "Экспресс по фаворитам из линии Fonbet. "
-                    "AI не собрал через value-канал (нет consensus из 2+ БК), "
-                    "поэтому выбран детерминированный вариант — "
-                    "наименьшие кэфы (фавориты) в каждом матче."
+                    "Детерминированный fallback: фавориты по самой низкой цене из consensus/Fonbet. "
+                    "AI/value-канал не дал валидный экспресс. "
+                    "Проверь составы/травмы перед ставкой; при отсутствии данных по форме плечо считать неподтверждённым."
                 ),
             }
 
@@ -2036,6 +2210,11 @@ def cmd_report() -> str:
         f"<b>{esc(ev['home'])} vs {esc(ev['away'])}</b> "
         f"({esc(ev['league'])}) \u2014 AI analyst\n"
     )
+    evd = _build_match_evidence(ev.get("home",""), ev.get("away",""), ev.get("kickoff"))
+    extra = []
+    _append_evidence_lines(extra, evd, prefix="")
+    if extra:
+        header += "\n".join(esc(x) for x in extra) + "\n\n"
     return header + html.escape(report)
 
 
@@ -2577,6 +2756,22 @@ def cmd_backtest() -> str:
     return "\n".join(lines)
 
 
+def cmd_modelstats(chat_id: int = 0) -> str:
+    if TG_ADMIN_IDS and int(chat_id) not in TG_ADMIN_IDS:
+        return "⛔ Admin only."
+    try:
+        import importlib.util
+        cal_path = Path(__file__).parent / "scripts" / "express_calibration.py"
+        spec = importlib.util.spec_from_file_location("express_calibration", cal_path)
+        mod = importlib.util.module_from_spec(spec)
+        assert spec and spec.loader
+        spec.loader.exec_module(mod)
+        rep = mod.compute_report()
+        return "<b>📊 Model calibration (express legs)</b>\n\n" + esc(mod.format_report(rep))
+    except Exception as e:
+        return "⚠️ modelstats error: " + esc(str(e)[:300])
+
+
 def cmd_stats(chat_id) -> str:
     """Won/lost/ROI over the last 7 days from data/backtest/results/*.json."""
     rdir = Path("data/backtest/results")
@@ -2786,7 +2981,13 @@ def dispatch(command: str) -> str:
     if command == "/backtest":
         return cmd_backtest()
     if command == "/express":
-        return cmd_express(_LAST_CHAT_ID)
+        text = cmd_express(_LAST_CHAT_ID)
+        try:
+            _save_last_express(_LAST_CHAT_ID, text, None, None)
+        except Exception:
+            pass
+        send_message(_LAST_CHAT_ID, text, reply_markup=_express_keyboard())
+        return ""
     if command == "/report":
         return cmd_report()
     if command == "/arb" or command.startswith("/arb "):
@@ -2795,6 +2996,8 @@ def dispatch(command: str) -> str:
         return cmd_status()
     if command == "/stats":
         return cmd_stats(_LAST_CHAT_ID)
+    if command == "/modelstats":
+        return cmd_modelstats(_LAST_CHAT_ID)
     if command == "/bonuses":
         return cmd_bonuses(_LAST_CHAT_ID)
     if command == "/subscribe":
@@ -2956,7 +3159,36 @@ def _handle_callback(cb):
                     _save_express_ticket(chat_id, ticket_legs, total_odds)
             except Exception as _e:
                 print(f"[express_ticket] save failed: {_sanitize_error(_e)}", file=sys.stderr)
-        send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
+        try:
+            _save_last_express(chat_id, reply, ticket_legs if isinstance(ticket_legs, list) else None, total_odds)
+        except Exception:
+            pass
+        send_message(chat_id, reply, reply_markup=_express_keyboard())
+        return
+
+    if data == "justify_last":
+        payload = _load_last_express(chat_id)
+        if not payload:
+            send_message(chat_id, "Нет сохранённого экспресса для обоснования. Сначала собери /express.")
+            return
+        legs = payload.get("legs") or []
+        lines = ["📝 <b>Обоснование экспресса</b>", ""]
+        if legs:
+            for i, leg in enumerate(legs, 1):
+                lines.append(f"{i}. <b>{esc(str(leg.get('event','?')))}</b> — {esc(str(leg.get('outcome','?')))} @ {esc(str(leg.get('odds','?')))}")
+                evd = leg.get("evidence")
+                _append_evidence_lines(lines, evd, prefix="   ")
+                if leg.get("reason"):
+                    lines.append(f"   📝 {esc(str(leg.get('reason')))}")
+                if not (isinstance(evd, dict) and evd.get("available")):
+                    lines.append("   Статистика/составы: данных нет — нужна ручная проверка перед ставкой.")
+                lines.append("")
+        else:
+            lines.append("Детали плеч не сохранены (старый формат). Ниже исходный текст:")
+            lines.append("")
+            lines.append(esc(str(payload.get("text",""))[:3000]))
+        lines.append("⚠️ Публикация в каналы — только после явного подтверждения. Автопубликацию не выполняю.")
+        send_message(chat_id, "\n".join(lines), reply_markup=get_main_keyboard(chat_id))
         return
 
     # ---- Totals submenu ----
@@ -3032,6 +3264,12 @@ def _handle_callback(cb):
         text, kb = cmd_value()
         send_message(_LAST_CHAT_ID, text, reply_markup=kb)
         return ""
+    if command == "/express":
+        try:
+            dispatch(command)
+        except Exception as e:
+            send_message(chat_id, "\u26A0\ufe0f error: " + esc(str(e))[:400])
+        return
     if command == "/arb" or command.startswith("/arb "):
         reply = cmd_arb(data.split()[1:])
         send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))

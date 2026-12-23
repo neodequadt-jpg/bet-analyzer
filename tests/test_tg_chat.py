@@ -125,6 +125,46 @@ class TestHandleCallback(unittest.TestCase):
         self.assertIn("42", text)
         self.assertIn("chat_id", text.lower())
 
+    def test_express_callback_sends_once_with_justify_keyboard(self):
+        calls = []
+        def fake_post(method, json_data=None, timeout=None):
+            calls.append((method, json_data))
+            return {"ok": True}
+        with mock.patch.object(tg_bot, "tg_post", fake_post), \
+             mock.patch.object(tg_bot, "TG_ADMIN_IDS", set()), \
+             mock.patch.object(tg_bot, "_rate_check_and_warn", lambda cid: True), \
+             mock.patch.object(tg_bot, "cmd_express", lambda cid=0: "EXPRESS"), \
+             mock.patch.object(tg_bot, "_save_last_express") as save_last:
+            tg_bot._handle_callback({
+                "id": "cb3", "data": "/express",
+                "message": {"chat": {"id": 42}},
+            })
+        self.assertEqual([m for m, _ in calls], ["answerCallbackQuery", "sendMessage"])
+        self.assertEqual(calls[1][1]["text"], "EXPRESS")
+        kb = calls[1][1]["reply_markup"]
+        self.assertEqual(kb["inline_keyboard"][0][0]["callback_data"], "justify_last")
+        save_last.assert_called_once()
+
+    def test_arb_callback_keeps_main_keyboard(self):
+        calls = []
+        def fake_post(method, json_data=None, timeout=None):
+            calls.append((method, json_data))
+            return {"ok": True}
+        with mock.patch.object(tg_bot, "tg_post", fake_post), \
+             mock.patch.object(tg_bot, "TG_ADMIN_IDS", set()), \
+             mock.patch.object(tg_bot, "_rate_check_and_warn", lambda cid: True), \
+             mock.patch.object(tg_bot, "cmd_arb", lambda args: "ARB"), \
+             mock.patch.object(tg_bot, "_save_last_express") as save_last:
+            tg_bot._handle_callback({
+                "id": "cb4", "data": "/arb",
+                "message": {"chat": {"id": 42}},
+            })
+        self.assertEqual([m for m, _ in calls], ["answerCallbackQuery", "sendMessage"])
+        kb = calls[1][1]["reply_markup"]
+        callbacks = [b["callback_data"] for row in kb["inline_keyboard"] for b in row]
+        self.assertIn("/value", callbacks)
+        save_last.assert_not_called()
+
 
 class TestLiveCommand(unittest.TestCase):
     def test_resolve_sport_aliases(self):

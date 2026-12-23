@@ -78,7 +78,7 @@ class ExpressBuilder:
         lines.append("Match metadata (no correlation: max 1 outcome per match):")
         lines.append(json.dumps(events_meta, ensure_ascii=False, indent=2))
         lines.append("")
-        lines.append("Build parlay of 2-4 legs, total_odds <= 50.0.")
+        lines.append("Build parlay of 2-3 legs, total_odds <= 50.0.")
         lines.append("Reply strictly with JSON schema from system prompt.")
         return "\n".join(lines)
 
