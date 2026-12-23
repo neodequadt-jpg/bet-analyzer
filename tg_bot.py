@@ -1805,6 +1805,16 @@ def _resolve_leg_outcome(leg: dict, hs, as_) -> str | None:
     return "won" if leg_outcome_n == outcome else "lost"
 
 
+def _archive_express_ticket(fp: Path, ticket: dict) -> Path:
+    """Move a stale unresolved ticket into data/express_tickets/archive/YYYYMMDD/."""
+    archive_dir = EXPRESS_TICKETS_DIR / "archive" / datetime.now(timezone.utc).strftime("%Y%m%d")
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    fp.write_text(json.dumps(ticket, ensure_ascii=False, indent=2), encoding="utf-8")
+    dest = archive_dir / fp.name
+    fp.replace(dest)
+    return dest
+
+
 def _resolve_express_tickets_once() -> None:
     files = sorted(EXPRESS_TICKETS_DIR.glob("*.json"))
     if not files:
@@ -1883,21 +1893,23 @@ def _resolve_express_tickets_once() -> None:
             except Exception as e:
                 print(f"[express_notify] failed: {e}", file=sys.stderr)
         else:
+            latest_kick = 0
+            for leg in legs:
+                k = leg.get("kickoff_iso") or leg.get("kickoff") or ""
+                try:
+                    if str(k).isdigit():
+                        ts = int(k)
+                    elif k:
+                        ts = int(datetime.fromisoformat(str(k).replace("Z","+00:00")).timestamp())
+                    else:
+                        ts = 0
+                    latest_kick = max(latest_kick, ts)
+                except Exception:
+                    pass
+            now_ts = int(datetime.now(timezone.utc).timestamp())
             # If match should be finished but we couldn't resolve, notify manually-check status.
-            try:
-                latest_kick = 0
-                for leg in legs:
-                    k = leg.get("kickoff_iso") or ""
-                    try:
-                        if str(k).isdigit():
-                            ts = int(k)
-                        else:
-                            ts = int(datetime.fromisoformat(str(k).replace("Z","+00:00")).timestamp())
-                        latest_kick = max(latest_kick, ts)
-                    except Exception:
-                        pass
-                now_ts = int(datetime.now(timezone.utc).timestamp())
-                if latest_kick and now_ts > latest_kick + 4*3600 and not t.get("notified_unresolved"):
+            if latest_kick and now_ts > latest_kick + 4*3600 and not t.get("notified_unresolved"):
+                try:
                     chat_id = t.get("chat_id")
                     if chat_id:
                         lines = ["⚠️ <b>Экспресс: нужен ручной чек результата</b>", "", "Не смог автоматически подтвердить итог (имена команд/источник).", ""]
@@ -1909,8 +1921,12 @@ def _resolve_express_tickets_once() -> None:
                             lines.append(f"{i}. {esc(str(home))} vs {esc(str(away))} — {esc(str(outcome))}{score}")
                         send_message(int(chat_id), "\n".join(lines))
                         t["notified_unresolved"] = True
-            except Exception as e:
-                print(f"[express_notify] unresolved notify failed: {e}", file=sys.stderr)
+                except Exception as e:
+                    print(f"[express_notify] unresolved notify failed: {e}", file=sys.stderr)
+            # Stop retrying stale unresolved tickets after 24h (already notified once).
+            if latest_kick and now_ts > latest_kick + 24*3600 and t.get("notified_unresolved"):
+                _archive_express_ticket(fp, t)
+                continue
         fp.write_text(json.dumps(t, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
