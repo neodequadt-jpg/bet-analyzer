@@ -84,3 +84,9 @@ data/tracking.sqlite3*
 
 # runtime express result tickets
 data/express_tickets/
+
+# runtime bot / marketing state
+bot.pid
+data/last_express/
+data/metrics_snapshots/
+data/backups/
