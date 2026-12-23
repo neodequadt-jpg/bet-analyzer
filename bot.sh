@@ -21,11 +21,13 @@ if [[ -f .env.bot ]]; then
 fi
 
 # Proxy settings
-# Telegram via WireGuard wg0 (split-tunnel)
+# Telegram via Tor SOCKS5 (socks5h resolves DNS through Tor)
 unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 export no_proxy=127.0.0.1,localhost
 export NO_PROXY=127.0.0.1,localhost
-export TG_API_BASE=https://api.telegram.org
+export TG_API_BASE=${TG_API_BASE:-https://api.telegram.org}
+export TG_PROXY=${TG_PROXY:-socks5h://127.0.0.1:9050}
+echo "[bot.sh] Using TG_PROXY: $TG_PROXY"
 
 # Validate BOT_TOKEN
 if [[ -z "${BOT_TOKEN:-}" ]]; then
