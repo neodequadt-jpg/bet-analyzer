@@ -329,7 +329,7 @@ def build_express(events, sport, hours, market="win"):
             lines.append(f"   {leg['league'][:50]}")
         lines.append("")
     lines.append(f"\U0001F4CA \u0418\u0442\u043e\u0433\u043e: <b>{round(total, 2)}</b>")
-    lines.append("\u26a0\ufe0f \u041d\u0435 value-\u0441\u0442\u0430\u0432\u043a\u0430, \\u0430 \\u0432\\u044b\\u0431\\u043e\\u0440 \\u043f\\u043e \\u0440\\u044b\\u043d\\u043e\\u0447\\u043d\\u043e\\u043c\\u0443 \\u043a\\u043e\\u043d\\u0441\\u0435\\u043d\\u0441\\u0443\\u0441\\u0443.")
+    lines.append("\u26a0\ufe0f \u041d\u0435 value-\u0441\u0442\u0430\u0432\u043a\u0430, \u0430 \u0432\u044b\u0431\u043e\u0440 \u043f\u043e \u0440\u044b\u043d\u043e\u0447\u043d\u043e\u043c\u0443 \u043a\u043e\u043d\u0441\u0435\u043d\u0441\u0443\u0441\u0443.")
     ticket_legs = []
     for _, e, side, odds in scored[:3]:
         ts = e.get("start_ts", 0)

@@ -81,3 +81,6 @@ codex
 
 # marketing tracking db
 data/tracking.sqlite3*
+
+# runtime express result tickets
+data/express_tickets/
