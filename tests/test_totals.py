@@ -352,10 +352,12 @@ class TestLiveExpressChoice(unittest.TestCase):
     def test_build_express_win_default(self):
         import live_menu
         events = [self._event(1), self._event(2), self._event(3)]
-        text = live_menu.build_express(events, "football", 24)
+        text, legs, total = live_menu.build_express(events, "football", 24)
         self.assertIn("ЭКСПРЕСС", text)
         self.assertIn("победа", text)
         self.assertNotIn("тотал", text.lower().split("не value")[0])
+        self.assertEqual(len(legs), 3)
+        self.assertGreater(total, 1)
 
     def test_build_express_total_market(self):
         import live_menu
@@ -364,10 +366,13 @@ class TestLiveExpressChoice(unittest.TestCase):
             self._event(2, over=2.1, under=1.72, line=3.5),
             self._event(3, over=1.8, under=2.0, line=2.5),
         ]
-        text = live_menu.build_express(events, "football", 24, market="total")
+        text, legs, total = live_menu.build_express(events, "football", 24, market="total")
         self.assertIn("ЭКСПРЕСС НА ТОТАЛ", text)
         self.assertIn("тотал больше 2.5", text)
         self.assertIn("тотал меньше 3.5", text)
+        self.assertEqual(len(legs), 3)
+        self.assertGreater(total, 1)
+        self.assertNotIn(chr(92), text)
 
     def test_build_express_total_needs_totals(self):
         import live_menu
@@ -421,6 +426,7 @@ class TestLiveExpressChoice(unittest.TestCase):
              mock.patch.object(tg_bot, "TG_ADMIN_IDS", set()), \
              mock.patch.object(tg_bot, "is_premium", lambda cid: True), \
              mock.patch.object(tg_bot, "_rate_check_and_warn", lambda cid: True), \
+             mock.patch.object(tg_bot, "_save_express_ticket") as save_ticket, \
              mock.patch.object(live_menu, "fetch_totals_matches", return_value=events):
             tg_bot._handle_callback({
                 "id": "cb2", "data": "live_express_total:football:24",
@@ -429,3 +435,4 @@ class TestLiveExpressChoice(unittest.TestCase):
         msg = calls[1][1]["text"]
         self.assertIn("ЭКСПРЕСС НА ТОТАЛ", msg)
         self.assertIn("тотал", msg.lower())
+        save_ticket.assert_called_once()

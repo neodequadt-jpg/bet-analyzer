@@ -115,7 +115,7 @@ class TestHandleCallback(unittest.TestCase):
         with mock.patch.object(tg_bot, "tg_post", fake_post), \
              mock.patch.object(tg_bot, "TG_ADMIN_IDS", {999}):
             tg_bot._handle_callback({
-                "id": "cb2", "data": "/value",
+                "id": "cb2", "data": "/refresh",
                 "message": {"chat": {"id": 42}},
             })
         methods = [m for m, _ in calls]
