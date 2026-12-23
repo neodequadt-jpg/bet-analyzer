@@ -155,3 +155,26 @@ class TestFetchOdds:
              patch("bookmakers.theoddsapi_provider._convert_events", wraps=_convert_events) as mock_conv:
             events = fetch_odds()
             assert mock_conv.called
+
+
+class TestCacheKeying:
+    def test_default_cache_path(self):
+        from bookmakers.theoddsapi_provider import _cache_path
+        p = _cache_path("soccer_epl")
+        assert p.name == "soccer_epl_odds.json"
+
+    def test_cache_path_differs_by_bookmakers(self):
+        from bookmakers.theoddsapi_provider import _cache_path
+        p1 = _cache_path("soccer_epl", "pinnacle")
+        p2 = _cache_path("soccer_epl", "pinnacle,unibet")
+        assert p1 != p2
+        assert "pinnacle_unibet" in p2.name
+
+    def test_fetch_odds_passes_bookmakers_to_cache(self):
+        with patch("bookmakers.theoddsapi_provider._read_cache", return_value=None) as mock_rc, \
+             patch("bookmakers.theoddsapi_provider._get_api_key", return_value="k"), \
+             patch("bookmakers.theoddsapi_provider._get_session") as mock_sess:
+            mock_sess.return_value.get.side_effect = Exception("boom")
+            events = fetch_odds("soccer_epl", bookmakers="pinnacle,unibet", ttl=900)
+            assert events == []
+            mock_rc.assert_called_once_with("soccer_epl", 900, "pinnacle,unibet")

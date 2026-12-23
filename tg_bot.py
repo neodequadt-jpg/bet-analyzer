@@ -1099,11 +1099,10 @@ def build_pipeline(skip_stale_hours: float = 1.0,
         "soccer_netherlands_eredivisie",
         "soccer_portugal_primeira_liga",
         "soccer_uefa_champs_league",
-        "soccer_efl_championship",
     ]
     for sport_key in pinnacle_sports:
         try:
-            pinnacle.extend(fetch_theoddsapi_odds(sport_key, bookmakers="pinnacle", ttl=900))
+            pinnacle.extend(fetch_theoddsapi_odds(sport_key, bookmakers="pinnacle,unibet", ttl=900))
         except Exception as _e:
             print(f"[build_pipeline] pinnacle {sport_key} FAILED: {_sanitize_error(_e)}", file=sys.stderr)
     print(f"[build_pipeline] pinnacle: {len(pinnacle)} events", file=sys.stderr)

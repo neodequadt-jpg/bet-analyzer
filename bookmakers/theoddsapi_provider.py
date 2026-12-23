@@ -70,12 +70,16 @@ def _get_session() -> requests.Session:
     return s
 
 
-def _cache_path(sport_key: str) -> Path:
-    return CACHE_DIR / f"{sport_key}_odds.json"
+def _cache_path(sport_key: str, bookmakers: str = DEFAULT_BOOKMAKERS) -> Path:
+    if bookmakers == DEFAULT_BOOKMAKERS:
+        return CACHE_DIR / f"{sport_key}_odds.json"
+    safe = bookmakers.replace(",", "_")
+    return CACHE_DIR / f"{sport_key}_{safe}_odds.json"
 
 
-def _read_cache(sport_key: str, ttl: int = 300) -> Optional[list]:
-    p = _cache_path(sport_key)
+def _read_cache(sport_key: str, ttl: int = 300,
+                bookmakers: str = DEFAULT_BOOKMAKERS) -> Optional[list]:
+    p = _cache_path(sport_key, bookmakers)
     if not p.exists():
         return None
     age = time.time() - p.stat().st_mtime
@@ -87,8 +91,9 @@ def _read_cache(sport_key: str, ttl: int = 300) -> Optional[list]:
         return None
 
 
-def _write_cache(sport_key: str, data: list) -> None:
-    p = _cache_path(sport_key)
+def _write_cache(sport_key: str, data: list,
+                 bookmakers: str = DEFAULT_BOOKMAKERS) -> None:
+    p = _cache_path(sport_key, bookmakers)
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -127,7 +132,7 @@ def fetch_odds(
     group_exclude: list of substrings; matches whose 'group' field contains
     any of these are excluded (e.g. ["League C", "League D"]).
     """
-    cached = _read_cache(sport_key, ttl)
+    cached = _read_cache(sport_key, ttl, bookmakers)
     if cached is not None:
         logger.debug("Using cached odds for %s", sport_key)
         return _convert_events(cached, group_exclude=group_exclude)
@@ -166,7 +171,7 @@ def fetch_odds(
         logger.info("TheOddsAPI quota: %s remaining, %s used", remaining, used)
 
     data = r.json()
-    _write_cache(sport_key, data)
+    _write_cache(sport_key, data, bookmakers)
     return _convert_events(data, group_exclude=group_exclude)
 
 
