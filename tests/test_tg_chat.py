@@ -507,7 +507,15 @@ class TestValueKeyboard(unittest.TestCase):
         self.assertEqual(kb["inline_keyboard"][0][0]["callback_data"], "/value_match 0")
 
     def test_cmd_value_returns_tuple(self):
-        result = tg_bot.cmd_value()
+        results = [{
+            "event": {
+                "home": "Home", "away": "Away", "league": "L",
+                "kickoff": int(time.time()) + 3600,
+            },
+            "value_bets": [],
+        }]
+        with mock.patch.object(tg_bot, "build_pipeline", lambda: results):
+            result = tg_bot.cmd_value()
         self.assertIsInstance(result, tuple)
         self.assertEqual(len(result), 2)
         text, kb = result
@@ -516,25 +524,66 @@ class TestValueKeyboard(unittest.TestCase):
         self.assertIn("inline_keyboard", kb)
 
     def test_cmd_value_match_returns_string(self):
-        out = tg_bot.cmd_value_match(0)
+        results = [{
+            "event": {
+                "home": "Home", "away": "Away", "league": "L",
+                "kickoff": int(time.time()) + 3600,
+            },
+            "consensus": {
+                "home": {"consensus_prob": 0.55, "consensus_odds": 1.82},
+                "away": {"consensus_prob": 0.45, "consensus_odds": 2.22},
+            },
+            "value_bets": [],
+        }]
+        with mock.patch.object(tg_bot, "build_pipeline", lambda: results):
+            out = tg_bot.cmd_value_match(0)
         self.assertIsInstance(out, str)
         self.assertGreater(len(out), 0)
+        self.assertIn("Home", out)
 
 
 
 class TestManualRefresh(unittest.TestCase):
-    def test_refresh_returns_dict(self):
+    def _fake_events(self):
+        from types import SimpleNamespace
+        return [SimpleNamespace(
+            home="Home", away="Away", sport="football", league="L",
+            kickoff_iso="2026-12-25T12:00:00+00:00",
+            odds_home=2.0, odds_draw=3.2, odds_away=3.5,
+            odds_total_over=1.9, odds_total_under=1.9, total_line=2.5,
+        )]
+
+    def _run_refresh(self, max_events):
+        import os
+        import tempfile
         from bookmakers.manual_refresh import refresh_manual_from_fonbet
-        result = refresh_manual_from_fonbet(max_events=2)
+        with mock.patch("bookmakers.manual_refresh.fetch_rpl_odds",
+                        return_value=self._fake_events()):
+            old_cwd = os.getcwd()
+            with tempfile.TemporaryDirectory() as td:
+                os.makedirs(os.path.join(td, "data", "manual"))
+                try:
+                    os.chdir(td)
+                    result = refresh_manual_from_fonbet(max_events=max_events)
+                    import json
+                    paths = list((__import__("pathlib").Path(td) / "data" / "manual").glob("*.json"))
+                    files = [json.loads(p.read_text()) for p in paths]
+                finally:
+                    os.chdir(old_cwd)
+        return result, files
+
+    def test_refresh_returns_dict(self):
+        result, _ = self._run_refresh(max_events=2)
         self.assertIsInstance(result, dict)
         for k in ("created", "updated", "skipped"):
             self.assertIn(k, result)
+        self.assertEqual(result["created"], 1)
 
     def test_refresh_creates_files(self):
-        from bookmakers.manual_refresh import refresh_manual_from_fonbet
-        # Just verify no exception + state
-        result = refresh_manual_from_fonbet(max_events=1)
+        result, files = self._run_refresh(max_events=1)
         self.assertIsInstance(result, dict)
+        self.assertEqual(len(files), 1)
+        self.assertEqual(len(files[0]["bookmakers"]), 4)
 
     def test_auto_files_have_two_bk(self):
         from pathlib import Path
@@ -566,9 +615,47 @@ class TestPipelineNoFutureFilter(unittest.TestCase):
 class TestKickoffSorting(unittest.TestCase):
     def test_pipeline_sorted_by_kickoff(self):
         import tg_bot
-        rs = tg_bot.build_pipeline()
+        from types import SimpleNamespace
+        from datetime import datetime, timezone
+        now = int(time.time())
+        early_ts, late_ts = now + 3600, now + 7200
+        early = SimpleNamespace(
+            home="Early", away="Away", league="L",
+            kickoff_iso=datetime.fromtimestamp(early_ts, tz=timezone.utc).isoformat(),
+        )
+        late = SimpleNamespace(
+            home="Late", away="Away", league="L",
+            kickoff_iso=datetime.fromtimestamp(late_ts, tz=timezone.utc).isoformat(),
+        )
+
+        def fake_eval(group):
+            ev = group[0]
+            ts = tg_bot._parse_kickoff_ts(ev.kickoff_iso)
+            return {
+                "status": "ok",
+                "event": {
+                    "home": ev.home, "away": ev.away, "league": ev.league,
+                    "kickoff": str(ts),
+                },
+                "consensus": {"home": {"consensus_prob": 0.5, "consensus_odds": 2.0}},
+            }
+
+        with mock.patch.object(tg_bot, "fetch_rpl_odds", return_value=[]), \
+             mock.patch("bookmakers.fonbet_extended.fetch_real_today", return_value=[]), \
+             mock.patch("bookmakers.fonbet_extended.fetch_european_cups", return_value=[]), \
+             mock.patch.object(tg_bot, "fetch_nations_odds", return_value=[]), \
+             mock.patch.object(tg_bot, "list_manual_events", return_value=[]), \
+             mock.patch.object(tg_bot, "fetch_smarkets_events", return_value=[]), \
+             mock.patch.object(tg_bot, "fetch_theoddsapi_odds", return_value=[]), \
+             mock.patch("bookmakers.fanline_provider.fetch_fanline_odds", return_value=[]), \
+             mock.patch("bookmakers.winline_provider.fetch_winline_odds", return_value=[]), \
+             mock.patch.object(tg_bot, "merge", return_value=[[late], [early]]), \
+             mock.patch.object(tg_bot, "evaluate_event", side_effect=fake_eval), \
+             mock.patch.object(tg_bot, "evaluate_value", return_value=[]), \
+             mock.patch.object(tg_bot, "filter_value_bets", return_value=[]):
+            rs = tg_bot.build_pipeline()
         ts = [int(r['event']['kickoff']) for r in rs if str(r['event']['kickoff']).isdigit()]
-        self.assertEqual(ts, sorted(ts), "pipeline not sorted by kickoff")
+        self.assertEqual(ts, [early_ts, late_ts], "pipeline not sorted by kickoff")
 
     def test_human_kickoff_delta_format(self):
         import tg_bot, time
@@ -579,14 +666,36 @@ class TestKickoffSorting(unittest.TestCase):
         self.assertEqual(tg_bot._human_kickoff_delta(None), '')
 class TestTodayExpress(unittest.TestCase):
     def test_fetch_real_today_returns_list(self):
-        from bookmakers.fonbet_extended import fetch_real_today
-        events = fetch_real_today(hours=24, max_per_sport=5)
+        from bookmakers import fonbet_extended as fe
+        now = int(time.time())
+        fixture = {
+            "sports": [
+                {"id": 1, "name": "Футбол"},
+                {"id": 10, "name": "Англия. Премьер-лига", "kind": "segment", "parentId": 1},
+            ],
+            "events": [{
+                "id": 555, "sportId": 10, "kind": 1, "level": 1,
+                "startTime": str(now + 3600),
+                "team1": "Home", "team2": "Away",
+            }],
+            "customFactors": [{
+                "e": 555,
+                "factors": [
+                    {"f": fe.F_HOME, "v": 2.1},
+                    {"f": fe.F_AWAY, "v": 3.4},
+                ],
+            }],
+        }
+        with mock.patch.object(fe, "fetch_list_base", return_value=fixture):
+            events = fe.fetch_real_today(hours=24, max_per_sport=5)
         self.assertIsInstance(events, list)
+        self.assertEqual(len(events), 1)
         for ev in events[:3]:
             self.assertIn('home', ev)
             self.assertIn('odds_home', ev)
             self.assertIn('start_ts', ev)
             self.assertNotIn('FC 26', ev.get('league', ''))
+        self.assertEqual(events[0]["home"], "Home")
 
     def test_express_fallback_exists(self):
         import tg_bot
