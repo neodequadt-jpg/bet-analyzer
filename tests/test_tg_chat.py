@@ -469,6 +469,43 @@ class TestDailyScheduler(unittest.TestCase):
 
 
 class TestValueKeyboard(unittest.TestCase):
+    def _serialized_size(self, kb):
+        import json
+        return len(json.dumps(kb, ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8"))
+
+    def test_fit_inline_keyboard_caps_many_rows(self):
+        rows = [[{
+            "text": "📊 " + "Очень длинное название команды " * 3 + f"{i} vs Away {i} (завтра 21:00)",
+            "callback_data": f"/value_match {i}",
+        }] for i in range(100)]
+        kb = tg_bot._fit_inline_keyboard(rows)
+        self.assertLessEqual(self._serialized_size(kb), tg_bot.MAX_INLINE_KEYBOARD_BYTES)
+        self.assertLessEqual(len(kb["inline_keyboard"]), tg_bot.MAX_INLINE_KEYBOARD_ROWS)
+        self.assertGreater(len(kb["inline_keyboard"]), 0)
+        self.assertEqual(kb["inline_keyboard"][0][0]["callback_data"], "/value_match 0")
+        for row in kb["inline_keyboard"]:
+            for btn in row:
+                self.assertLessEqual(len(btn["text"]), tg_bot.MAX_BUTTON_TEXT_CHARS)
+
+    def test_cmd_value_keyboard_fits_with_many_matches(self):
+        now = int(time.time()) + 3600
+        results = [{
+            "event": {
+                "home": f"Команда {i}",
+                "away": f"Гости {i}",
+                "league": "Test League",
+                "kickoff": now + i * 60,
+            },
+            "value_bets": [],
+        } for i in range(120)]
+        with mock.patch.object(tg_bot, "build_pipeline", lambda: results):
+            text, kb = tg_bot.cmd_value()
+        self.assertIn("120 matches", text)
+        self.assertLessEqual(self._serialized_size(kb), tg_bot.MAX_INLINE_KEYBOARD_BYTES)
+        self.assertLessEqual(len(kb["inline_keyboard"]), tg_bot.MAX_INLINE_KEYBOARD_ROWS)
+        self.assertEqual(kb["inline_keyboard"][0][0]["callback_data"], "/value_match 0")
+
     def test_cmd_value_returns_tuple(self):
         result = tg_bot.cmd_value()
         self.assertIsInstance(result, tuple)

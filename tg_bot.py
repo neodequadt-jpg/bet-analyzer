@@ -1535,6 +1535,40 @@ def cmd_arb(argv: list[str] | None = None) -> str:
     return "\n".join(lines)
 
 
+MAX_INLINE_KEYBOARD_BYTES = 3900
+MAX_INLINE_KEYBOARD_ROWS = 30
+MAX_BUTTON_TEXT_CHARS = 56
+
+
+def _fit_inline_keyboard(rows, max_bytes=MAX_INLINE_KEYBOARD_BYTES,
+                         max_rows=MAX_INLINE_KEYBOARD_ROWS) -> dict:
+    """Cap an inline keyboard to Telegram's reply_markup size limit.
+
+    Telegram returns 400 "Bad Request: reply markup is too long" when the
+    serialized keyboard exceeds its limit. Value results can contain dozens
+    of upcoming matches, so keep the first rows (their callback indices stay
+    aligned with build_pipeline()) and drop trailing rows until it fits.
+    """
+    fitted = []
+    for row in (rows or [])[:max_rows]:
+        new_row = []
+        for btn in row:
+            b = dict(btn)
+            txt = str(b.get("text", ""))
+            if len(txt) > MAX_BUTTON_TEXT_CHARS:
+                b["text"] = txt[:MAX_BUTTON_TEXT_CHARS - 1] + "…"
+            new_row.append(b)
+        fitted.append(new_row)
+    while fitted:
+        kb = {"inline_keyboard": fitted}
+        size = len(json.dumps(kb, ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8"))
+        if size <= max_bytes:
+            return kb
+        fitted.pop()
+    return {"inline_keyboard": []}
+
+
 def cmd_value() -> tuple[str, dict]:
     t0 = time.time()
     results = build_pipeline()
@@ -1589,7 +1623,7 @@ def cmd_value() -> tuple[str, dict]:
         else:
             lines.append("No value bets found \u2014 market is efficient.")
     
-    return "\n".join(lines), {"inline_keyboard": inline_keyboard}
+    return "\n".join(lines), _fit_inline_keyboard(inline_keyboard)
 
 
 def _today_express_fallback_details():
