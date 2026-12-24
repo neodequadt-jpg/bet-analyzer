@@ -554,11 +554,22 @@ class TestTodayExpress(unittest.TestCase):
     def test_express_fallback_exists(self):
         import tg_bot
         self.assertTrue(hasattr(tg_bot, '_today_express_fallback'))
-        # When RPL empty: return non-empty string
-        out = tg_bot._today_express_fallback()
-        if out is not None:
-            self.assertIsInstance(out, str)
-            self.assertGreater(len(out), 50)
+        now_ts = int(time.time())
+        fake_events = [
+            {"id": "1", "sport": "football", "league": "L",
+             "home": "A", "away": "B", "start_ts": now_ts + 3600,
+             "odds_home": 2.0, "odds_away": 3.5, "source": "fonbet"},
+            {"id": "2", "sport": "football", "league": "L",
+             "home": "C", "away": "D", "start_ts": now_ts + 7200,
+             "odds_home": 1.8, "odds_away": 4.0, "source": "fonbet"},
+        ]
+        # Offline fixture: external providers and evidence lookup are mocked.
+        with mock.patch("bookmakers.fonbet_extended.fetch_real_today", return_value=fake_events), \
+             mock.patch("sports_data.aggregator.fetch_all_events", return_value=[]), \
+             mock.patch.object(tg_bot, "_build_match_evidence", return_value={"available": False}):
+            out = tg_bot._today_express_fallback()
+        self.assertIsInstance(out, str)
+        self.assertGreater(len(out), 50)
 
 
 class TestSportsRAG(unittest.TestCase):
@@ -585,15 +596,35 @@ class TestSportsRAG(unittest.TestCase):
 
 
 class TestSignals(unittest.TestCase):
+    @staticmethod
+    def _fake_pipeline():
+        return [
+            {"event": {"home": "A", "away": "B", "kickoff": "1800000000", "league": "L"},
+             "value_bets": [
+                 {"outcome": "home", "odds": 2.1, "bookmaker": "Fonbet", "ev": 0.05, "kelly": 0.02, "deal_score": 80},
+                 {"outcome": "away", "odds": 3.2, "bookmaker": "Pinnacle", "ev": 0.04, "kelly": 0.015, "deal_score": 75},
+             ]},
+            {"event": {"home": "C", "away": "D", "kickoff": "1800003600", "league": "L2"},
+             "value_bets": [
+                 {"outcome": "home", "odds": 1.9, "bookmaker": "Fonbet", "ev": 0.03, "kelly": 0.01, "deal_score": 70},
+             ]},
+        ]
+
     def test_cmd_signals_returns_string(self):
         import tg_bot
-        out = tg_bot.cmd_signals()
+        with mock.patch.object(tg_bot, "build_pipeline", return_value=self._fake_pipeline()), \
+             mock.patch("scoring.tracker.log_signals", return_value=None):
+            out = tg_bot.cmd_signals()
         self.assertIsInstance(out, str)
         self.assertGreater(len(out), 50)
+        self.assertIn("A vs B", out)
+        self.assertIn("C vs D", out)
 
     def test_signals_no_duplicate_events(self):
         import tg_bot, re
-        out = tg_bot.cmd_signals()
+        with mock.patch.object(tg_bot, "build_pipeline", return_value=self._fake_pipeline()), \
+             mock.patch("scoring.tracker.log_signals", return_value=None):
+            out = tg_bot.cmd_signals()
         events = re.findall(r"<b>\d+\. ([^<]+)</b>", out)
         self.assertEqual(len(events), len(set(events)), f"duplicate events: {events}")
 

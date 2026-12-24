@@ -99,7 +99,7 @@ def record_start(conn, chat_id: int, payload: str | None, user: dict | None = No
         is_activated = existing["activated_at"] is not None
     conn.execute("INSERT INTO events(chat_id,event_type,payload,created_at) VALUES(?,\"start\",?,?)", (chat_id, (payload or "").strip() or None, ts))
     conn.commit()
-    return {"is_new": is_new, "is_activated": is_activated, **parsed}
+    return {"is_new": is_new, "is_activated": is_activated, **parsed, "referred_by": ref}
 
 
 def record_activation(conn, chat_id: int, now=None):

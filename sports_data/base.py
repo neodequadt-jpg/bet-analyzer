@@ -19,6 +19,9 @@ class SportEvent:
 
 def get_http_session() -> requests.Session:
     session = requests.Session()
+    # Ignore ambient proxy env (E1: dead ALL_PROXY=socks://... breaks requests).
+    # Explicit HTTP(S)_PROXY values, when configured, are still applied below.
+    session.trust_env = False
     proxy = os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY")
     if proxy:
         session.proxies = {"http": proxy, "https": proxy}

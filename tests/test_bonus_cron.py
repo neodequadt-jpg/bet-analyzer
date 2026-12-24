@@ -239,6 +239,9 @@ class TestProxyEnvClearedBeforeFetch(unittest.TestCase):
         mock_normalize.return_value = b
         mock_diff.return_value = {"new": [], "gone": [], "changed": []}
 
+        # Snapshot original proxy env so this test does not strip ALL_PROXY for later tests.
+        original_proxy_env = {k: os.environ.get(k) for k in PROXY_KEYS}
+
         # Set proxy env vars before main()
         for k in PROXY_KEYS:
             os.environ[k] = "http://proxy.test:3128"
@@ -247,9 +250,12 @@ class TestProxyEnvClearedBeforeFetch(unittest.TestCase):
             with patch.object(sys, "argv", ["bonus_cron.py"]):
                 rc = main()
         finally:
-            # Cleanup
-            for k in PROXY_KEYS:
-                os.environ.pop(k, None)
+            # Restore exactly what was present before the test (absent stays absent).
+            for k, value in original_proxy_env.items():
+                if value is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = value
 
         # All proxy vars should be None at fetch time
         for k in PROXY_KEYS:
