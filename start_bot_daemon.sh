@@ -13,4 +13,5 @@ set +a
 export TG_PROXY="${TG_PROXY:-socks5h://127.0.0.1:9050}"
 export PYTHONUNBUFFERED=1
 cd /home/jail/BET-ANALYZER
+echo $$ > /home/jail/BET-ANALYZER/bot.pid
 exec /home/jail/BET-ANALYZER/.venv/bin/python /home/jail/BET-ANALYZER/tg_bot.py
