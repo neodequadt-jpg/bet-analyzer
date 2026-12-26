@@ -39,6 +39,11 @@ SPORT_ALIASES = {
 }
 
 
+def _calc_row():
+    return [{"text": "\U0001F9EE \u041a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e\u0440",
+             "callback_data": "calc"}]
+
+
 def sport_keyboard():
     return {"inline_keyboard": [
         [{"text": "\U0001F3D3 TT", "callback_data": "live_sport:tt"},
@@ -54,6 +59,7 @@ def sport_keyboard():
           "callback_data": "live_sport:volleyball"}],
         [{"text": "\U0001F30D \u0412\u0441\u0435 \u0441\u043f\u043e\u0440\u0442\u044b",
           "callback_data": "live_sport:all"}],
+        _calc_row(),
         [{"text": "\u2b05\ufe0f \u041d\u0430\u0437\u0430\u0434",
           "callback_data": "back:main"}],
     ]}
@@ -74,6 +80,7 @@ def totals_sport_keyboard():
           "callback_data": "totals_sport:volleyball"}],
         [{"text": "\U0001F30D \u0412\u0441\u0435 \u0441\u043f\u043e\u0440\u0442\u044b",
           "callback_data": "totals_sport:all"}],
+        _calc_row(),
         [{"text": "\u2b05\ufe0f \u041d\u0430\u0437\u0430\u0434",
           "callback_data": "back:main"}],
     ]}
@@ -86,6 +93,7 @@ def totals_time_keyboard(sport):
         [{"text": "\U0001F4C6 72 \u0447\u0430\u0441\u0430", "callback_data": f"totals_run:{sport}:72"},
          {"text": "\U0001F5D3 7 \u0434\u043d\u0435\u0439", "callback_data": f"totals_run:{sport}:168"}],
         [{"text": "\U0001F4C5 30 \u0434\u043d\u0435\u0439", "callback_data": f"totals_run:{sport}:720"}],
+        _calc_row(),
         [{"text": "\u2b05\ufe0f \u041d\u0430\u0437\u0430\u0434", "callback_data": "totals_sport:root"}],
     ]}
 
@@ -96,6 +104,7 @@ def totals_result_keyboard(sport, hours):
           "callback_data": f"live_express_total:{sport}:{hours}"}],
         [{"text": "\u23f1 \u0414\u0440\u0443\u0433\u043e\u0435 \u043e\u043a\u043d\u043e",
           "callback_data": f"totals_sport:{sport}"}],
+        _calc_row(),
         [{"text": "\u2b05\ufe0f \u041a \u0441\u043f\u043e\u0440\u0442\u0430\u043c",
           "callback_data": "totals_sport:root"}],
     ]}
@@ -108,6 +117,7 @@ def time_keyboard(sport):
         [{"text": "\U0001F4C6 72 \u0447\u0430\u0441\u0430", "callback_data": f"live_run:{sport}:72"},
          {"text": "\U0001F5D3 7 \u0434\u043d\u0435\u0439", "callback_data": f"live_run:{sport}:168"}],
         [{"text": "\U0001F4C5 30 \u0434\u043d\u0435\u0439", "callback_data": f"live_run:{sport}:720"}],
+        _calc_row(),
         [{"text": "\u2b05\ufe0f \u041d\u0430\u0437\u0430\u0434", "callback_data": "back:sports"}],
     ]}
 
@@ -116,6 +126,7 @@ def result_keyboard(sport, hours):
     return {"inline_keyboard": [
         [{"text": "\u26a1 \u0421\u043e\u0431\u0440\u0430\u0442\u044c \u044d\u043a\u0441\u043f\u0440\u0435\u0441\u0441",
           "callback_data": f"live_express:{sport}:{hours}"}],
+        _calc_row(),
         [{"text": "\u2b05\ufe0f \u041a \u0432\u0440\u0435\u043c\u0435\u043d\u0438",
           "callback_data": f"live_sport:{sport}"}],
     ]}
@@ -127,6 +138,7 @@ def express_choice_keyboard(sport, hours):
           "callback_data": f"live_express_win:{sport}:{hours}"},
          {"text": "\U0001F3AF \u041d\u0430 \u0442\u043e\u0442\u0430\u043b",
           "callback_data": f"live_express_total:{sport}:{hours}"}],
+        _calc_row(),
         [{"text": "\u2b05\ufe0f \u041a \u043c\u0430\u0442\u0447\u0430\u043c",
           "callback_data": f"live_run:{sport}:{hours}"}],
     ]}

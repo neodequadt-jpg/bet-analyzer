@@ -118,7 +118,7 @@ except Exception as _e:
 
 _ACTIVATION_COMMANDS = {
     "/value","/signals","/live","/totals","/mma","/bonuses","/subscribe",
-    "/plan","/plan_go","/report","/express","/arb","/backtest","/stats","/status","/bookmakers","/lay","/daily",
+    "/plan","/plan_go","/report","/express","/arb","/backtest","/stats","/status","/bookmakers","/lay","/calc","/daily",
 }
 
 def _track_start(chat_id, text, message):
@@ -176,6 +176,7 @@ _I18N = {
         "kb_live": "\U0001F3BE Live TT",
         "kb_totals": "\U0001F3AF Тоталы",
         "kb_lang": "\U0001F310 EN",
+        "kb_calc": "\U0001F9EE \u041a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e\u0440",
         "live_header": "\u26A1 /live {sport} \u2014 \u0431\u043b\u0438\u0436\u0430\u0439\u0448\u0438\u0435 {hours} \u0447",
         "live_empty": "\u041c\u0430\u0442\u0447\u0435\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d\u043e \u0432 \u0431\u043b\u0438\u0436\u0430\u0439\u0448\u0438\u0435 {hours} \u0447.",
         "live_usage": "\u0418\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d\u0438\u0435: /live &lt;sport&gt; &lt;hours&gt;\nsport: tt | football | hockey | tennis | esports\nhours: 1..4",
@@ -211,12 +212,25 @@ _I18N = {
         "d_bonuses": "фрибеты и бонусы БК",
         "d_plan": "one-tap matched betting",
         "d_lay": "калькулятор lay",
+        "d_calc": "калькулятор: кэф × ставка = итог",
         "d_bms": "рейтинг БК",
         "d_stats": "ROI за 7 дней",
         "d_status": "статус бота",
         "d_backtest": "бэктест сигналов",
         "d_lang": "RU / EN",
         "d_subscribe": "Premium 200\u2B50/мес",
+        "calc_prompt": "🧮 <b>Калькулятор</b>\n\n"
+                       "Формула: кэф × ставка = итог\n\n"
+                       "Отправьте два числа, например: <code>2.5 * 1000</code>\n"
+                       "Или командой: <code>/calc 2.5 1000</code>\n"
+                       "Выйти из калькулятора — любая команда /...",
+        "calc_err_format": "⚠️ Нужны два числа: кэф и ставка.\nПример: <code>2.5 * 1000</code>",
+        "calc_err_odds": "⚠️ Кэф должен быть больше 1.\nПример: <code>2.5 * 1000</code>",
+        "calc_err_stake": "⚠️ Ставка должна быть больше 0.\nПример: <code>2.5 * 1000</code>",
+        "calc_result": "🧮 <b>Калькулятор</b>\n\n"
+                       "<b>{odds} × {stake} = {total} ₽</b>\n\n"
+                       "Итог: <b>{total} ₽</b>\n"
+                       "Чистая прибыль: <b>+{profit} ₽</b>",
     },
     "en": {
         "welcome_title": "<b>\U0001F9E0 Bet Edge bot</b>\n",
@@ -230,6 +244,7 @@ _I18N = {
         "kb_live": "\U0001F3BE Live TT",
         "kb_totals": "\U0001F3AF Totals",
         "kb_lang": "\U0001F310 RU",
+        "kb_calc": "\U0001F9EE Calculator",
         "live_header": "\u26A1 /live {sport} \u2014 next {hours} h",
         "live_empty": "No matches found in the next {hours} h.",
         "live_usage": "Usage: /live &lt;sport&gt; &lt;hours&gt;\nsport: tt | football | hockey | tennis | esports\nhours: 1..4",
@@ -265,12 +280,25 @@ _I18N = {
         "d_bonuses": "freebets & bonuses",
         "d_plan": "one-tap matched betting",
         "d_lay": "lay calculator",
+        "d_calc": "calculator: odds × stake = total",
         "d_bms": "bookmaker ratings",
         "d_stats": "ROI over 7 days",
         "d_status": "bot status",
         "d_backtest": "signal backtest",
         "d_lang": "RU / EN",
         "d_subscribe": "Premium 200\u2B50/mo",
+        "calc_prompt": "🧮 <b>Calculator</b>\n\n"
+                       "Odds × stake = total\n\n"
+                       "Send two numbers, e.g. <code>2.5 * 1000</code>\n"
+                       "Or use: <code>/calc 2.5 1000</code>\n"
+                       "Exit calculator — any /... command",
+        "calc_err_format": "⚠️ Two numbers needed: odds and stake.\nExample: <code>2.5 * 1000</code>",
+        "calc_err_odds": "⚠️ Odds must be greater than 1.\nExample: <code>2.5 * 1000</code>",
+        "calc_err_stake": "⚠️ Stake must be greater than 0.\nExample: <code>2.5 * 1000</code>",
+        "calc_result": "🧮 <b>Calculator</b>\n\n"
+                       "<b>{odds} × {stake} = {total} ₽</b>\n\n"
+                       "Total: <b>{total} ₽</b>\n"
+                       "Net profit: <b>+{profit} ₽</b>",
     },
 }
 
@@ -342,6 +370,7 @@ WELCOME_TEXT = (
     "/bonuses — фрибеты и бонусы БК\n"
     "/plan — one-tap matched betting\n"
     "/lay — калькулятор lay\n"
+    "/calc — калькулятор: кэф × ставка = итог\n"
     "/bookmakers — рейтинг БК\n\n"
     "\U0001F4CA <b>Статистика</b>\n"
     "/stats — ROI за 7 дней\n"
@@ -371,6 +400,7 @@ _MAIN_KEYBOARD = {
             {"text": "\U0001F381 Bonuses", "callback_data": "bonuses"},
             {"text": "\U0001F4CB Plan", "callback_data": "plan_help"},
             {"text": "\U0001F4B0 Lay", "callback_data": "lay_help"},
+            {"text": "\U0001F9EE \u041a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e\u0440", "callback_data": "calc"},
         ],
         [
             {"text": "\U0001F4C8 Stats", "callback_data": "/stats"},
@@ -400,6 +430,7 @@ def get_main_keyboard(chat_id) -> dict:
                 {"text": "\U0001F381 Bonuses",   "callback_data": "bonuses"},
                 {"text": "\U0001F4CB Plan",      "callback_data": "plan_help"},
                 {"text": "\U0001F4B0 Lay",       "callback_data": "lay_help"},
+                {"text": _t(chat_id, "kb_calc"), "callback_data": "calc"},
             ],
             [
                 {"text": "\U0001F4C8 Stats",    "callback_data": "/stats"},
@@ -431,6 +462,7 @@ def get_welcome_text(chat_id) -> str:
         "/bonuses — ", _t(chat_id, "d_bonuses"), "\n",
         "/plan — ", _t(chat_id, "d_plan"), "\n",
         "/lay — ", _t(chat_id, "d_lay"), "\n",
+        "/calc — ", _t(chat_id, "d_calc"), "\n",
         "/bookmakers — ", _t(chat_id, "d_bms"), "\n\n",
         "\U0001F4CA <b>", _t(chat_id, "sec_stats"), "</b>\n",
         "/stats — ", _t(chat_id, "d_stats"), "\n",
@@ -1230,6 +1262,7 @@ def cmd_mma_menu(hours: int = 24 * 7) -> tuple[str, dict]:
             "callback_data": f"mma_tournament:{i}",
         }])
 
+    keyboard_rows.append([{"text": "🧮 Калькулятор", "callback_data": "calc"}])
     keyboard_rows.append([{"text": "\u2B05\uFE0F \u041d\u0430\u0437\u0430\u0434",
                             "callback_data": "back:main"}])
     return ("\n".join(lines), {"inline_keyboard": keyboard_rows})
@@ -1269,6 +1302,8 @@ def cmd_mma_tournament(idx: int, hours: int = 24 * 7) -> tuple[str, dict]:
         )
 
     keyboard = {"inline_keyboard": [[
+        {"text": "🧮 Калькулятор", "callback_data": "calc"},
+    ], [
         {"text": "\u2B05\uFE0F \u041a \u0442\u0443\u0440\u043d\u0438\u0440\u0430\u043c",
          "callback_data": "mma_menu"},
     ]]}
@@ -1541,16 +1576,18 @@ MAX_BUTTON_TEXT_CHARS = 56
 
 
 def _fit_inline_keyboard(rows, max_bytes=MAX_INLINE_KEYBOARD_BYTES,
-                         max_rows=MAX_INLINE_KEYBOARD_ROWS) -> dict:
+                         max_rows=MAX_INLINE_KEYBOARD_ROWS,
+                         pinned_rows=None) -> dict:
     """Cap an inline keyboard to Telegram's reply_markup size limit.
 
     Telegram returns 400 "Bad Request: reply markup is too long" when the
     serialized keyboard exceeds its limit. Value results can contain dozens
     of upcoming matches, so keep the first rows (their callback indices stay
     aligned with build_pipeline()) and drop trailing rows until it fits.
+    ``pinned_rows`` (e.g. the calculator button) are kept at the bottom and
+    counted against the same byte/row limits.
     """
-    fitted = []
-    for row in (rows or [])[:max_rows]:
+    def _sanitize(row):
         new_row = []
         for btn in row:
             b = dict(btn)
@@ -1558,15 +1595,22 @@ def _fit_inline_keyboard(rows, max_bytes=MAX_INLINE_KEYBOARD_BYTES,
             if len(txt) > MAX_BUTTON_TEXT_CHARS:
                 b["text"] = txt[:MAX_BUTTON_TEXT_CHARS - 1] + "…"
             new_row.append(b)
-        fitted.append(new_row)
-    while fitted:
-        kb = {"inline_keyboard": fitted}
+        return new_row
+
+    pinned = [_sanitize(row) for row in (pinned_rows or [])[:max_rows]]
+    fitted = [_sanitize(row) for row in (rows or [])[:max(0, max_rows - len(pinned))]]
+    while True:
+        kb = {"inline_keyboard": fitted + pinned}
         size = len(json.dumps(kb, ensure_ascii=False,
                               separators=(",", ":")).encode("utf-8"))
         if size <= max_bytes:
             return kb
-        fitted.pop()
-    return {"inline_keyboard": []}
+        if fitted:
+            fitted.pop()
+        elif pinned:
+            pinned.pop()
+        else:
+            return {"inline_keyboard": []}
 
 
 def cmd_value() -> tuple[str, dict]:
@@ -1623,7 +1667,10 @@ def cmd_value() -> tuple[str, dict]:
         else:
             lines.append("No value bets found \u2014 market is efficient.")
     
-    return "\n".join(lines), _fit_inline_keyboard(inline_keyboard)
+    calc_row = [{"text": "\U0001F9EE \u041a\u0430\u043b\u044c\u043a\u0443\u043b\u044f\u0442\u043e\u0440",
+                 "callback_data": "calc"}]
+    return "\n".join(lines), _fit_inline_keyboard(
+        inline_keyboard, pinned_rows=[calc_row])
 
 
 def _today_express_fallback_details():
@@ -1769,7 +1816,10 @@ def _load_last_express(chat_id: int) -> dict | None:
 
 
 def _express_keyboard() -> dict:
-    return {"inline_keyboard": [[{"text": "📝 Обосновать", "callback_data": "justify_last"}]]}
+    return {"inline_keyboard": [[
+        {"text": "📝 Обосновать", "callback_data": "justify_last"},
+        {"text": "🧮 Калькулятор", "callback_data": "calc"},
+    ]]}
 
 def _save_express_ticket(chat_id: int, legs: list, total_odds: float) -> None:
     if not chat_id or not legs:
@@ -2985,6 +3035,75 @@ def cmd_bonuses(chat_id) -> str:
     return "\n".join(lines)
 
 
+# --- Simple odds x stake calculator (button + /calc) ---
+_CALC_PENDING: dict = {}
+_CALC_PENDING_TTL: float = 300.0
+
+
+def _calc_set_pending(chat_id, now=None) -> None:
+    _CALC_PENDING[chat_id] = time.monotonic() if now is None else now
+
+
+def _calc_clear_pending(chat_id) -> None:
+    _CALC_PENDING.pop(chat_id, None)
+
+
+def _calc_is_pending(chat_id, now=None) -> bool:
+    ts = _CALC_PENDING.get(chat_id)
+    if ts is None:
+        return False
+    cur = time.monotonic() if now is None else now
+    if cur - ts > _CALC_PENDING_TTL:
+        _CALC_PENDING.pop(chat_id, None)
+        return False
+    return True
+
+
+def _calc_has_args(text: str) -> bool:
+    raw = (text or "").strip()
+    if not raw.startswith("/"):
+        return bool(raw)
+    parts = raw.split(maxsplit=1)
+    return len(parts) > 1 and bool(parts[1].strip())
+
+
+def _fmt_calc_number(value: float) -> str:
+    if abs(value - round(value)) < 0.005:
+        return f"{value:.0f}"
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _calc_compute(chat_id, raw_text: str) -> tuple[str, bool]:
+    """Return (reply_html, is_result). Handles prompt, errors and result."""
+    from scoring.calculator import CalculatorError, calc_payout, parse_calc_input
+    text = (raw_text or "").strip()
+    if not text or (text.startswith("/") and not _calc_has_args(text)):
+        return _t(chat_id, "calc_prompt"), False
+    try:
+        odds, stake = parse_calc_input(text)
+        res = calc_payout(odds, stake)
+    except CalculatorError as exc:
+        key = {
+            "odds": "calc_err_odds",
+            "stake": "calc_err_stake",
+        }.get(exc.code, "calc_err_format")
+        return _t(chat_id, key), False
+    return _t(
+        chat_id,
+        "calc_result",
+        odds=_fmt_calc_number(res.odds),
+        stake=_fmt_calc_number(res.stake),
+        total=_fmt_calc_number(res.total),
+        profit=_fmt_calc_number(res.profit),
+    ), True
+
+
+def cmd_calc(text: str, chat_id=None) -> str:
+    """Simple payout calculator: odds * stake = total. Usage: /calc <odds> <stake>."""
+    cid = _LAST_CHAT_ID if chat_id is None else chat_id
+    return _calc_compute(cid, text)[0]
+
+
 def cmd_lay(text: str) -> str:
     """Matched betting calculator. Usage: /lay <freebet> <back> <lay> [comm]"""
     try:
@@ -3082,53 +3201,56 @@ def cmd_plan_go(text: str) -> str:
 
 
 def dispatch(command: str) -> str:
-    _base_cmd = command.split()[0].split("@")[0].lower() if command else ""
+    raw = (command or "").strip()
+    _base_cmd = raw.split()[0].split("@")[0].lower() if raw else ""
     _reject = _premium_gate(_base_cmd, _LAST_CHAT_ID)
     if _reject:
         return _reject
-    if command in ("/start", "/help"):
+    if _base_cmd in ("/start", "/help"):
         return WELCOME_TEXT
-    if command == "/value":
+    if _base_cmd == "/value":
         text, kb = cmd_value()
         send_message(_LAST_CHAT_ID, text, reply_markup=kb)
         return ""
-    if command == "/signals":
+    if _base_cmd == "/signals":
         return cmd_signals()
-    if command == "/backtest":
+    if _base_cmd == "/backtest":
         return cmd_backtest()
-    if command == "/express":
+    if _base_cmd == "/express":
         text = cmd_express(_LAST_CHAT_ID)
         send_message(_LAST_CHAT_ID, text, reply_markup=_express_keyboard())
         return ""
-    if command == "/report":
+    if _base_cmd == "/report":
         return cmd_report()
-    if command == "/arb" or command.startswith("/arb "):
-        return cmd_arb(command.split()[1:])
-    if command == "/status":
+    if _base_cmd == "/arb":
+        return cmd_arb(raw.split()[1:])
+    if _base_cmd == "/status":
         return cmd_status()
-    if command == "/stats":
+    if _base_cmd == "/stats":
         return cmd_stats(_LAST_CHAT_ID)
-    if command == "/modelstats":
+    if _base_cmd == "/modelstats":
         return cmd_modelstats(_LAST_CHAT_ID)
-    if command == "/bonuses":
+    if _base_cmd == "/bonuses":
         return cmd_bonuses(_LAST_CHAT_ID)
-    if command == "/subscribe":
+    if _base_cmd == "/subscribe":
         return cmd_subscribe(_LAST_CHAT_ID)
-    if command == "/lay" or command.startswith("/lay "):
-        return cmd_lay(command)
-    if command == "/bookmakers":
+    if _base_cmd == "/lay":
+        return cmd_lay(raw)
+    if _base_cmd == "/calc":
+        return cmd_calc(raw, chat_id=_LAST_CHAT_ID)
+    if _base_cmd == "/bookmakers":
         return cmd_bookmakers(_LAST_CHAT_ID)
-    if command == "/plan" or command.startswith("/plan "):
-        return cmd_plan(command)
-    if command == "/plan_go" or command.startswith("/plan_go "):
-        return cmd_plan_go(command)
-    if command == "/live":
+    if _base_cmd == "/plan":
+        return cmd_plan(raw)
+    if _base_cmd == "/plan_go":
+        return cmd_plan_go(raw)
+    if _base_cmd == "/live":
         # argv was stored in _LAST_LIVE_ARGV by handle()/_handle_callback();
         # empty list -> cmd_live falls back to defaults (tt, 1h)
         return cmd_live(_LAST_LIVE_ARGV, chat_id=_LAST_CHAT_ID)
-    if command == "/totals":
+    if _base_cmd == "/totals":
         return cmd_totals(_LAST_TOTALS_ARGV, chat_id=_LAST_CHAT_ID)
-    if command == "/mma":
+    if _base_cmd == "/mma":
         text, kb = cmd_mma_menu()
         send_message(_LAST_CHAT_ID, text, reply_markup=kb)
         return ""
@@ -3150,6 +3272,8 @@ def _handle_callback(cb):
         logging.debug("answerCallbackQuery: %s", e)
     if chat_id is None or not data:
         return
+    if data != "calc":
+        _calc_clear_pending(chat_id)
     # Access policy (same as handle): admin-only ops gated; public otherwise
     _cmd = data.split()[0].split("@")[0].lower() if data else ""
     admin_only = {"/refresh", "/prompt", "/mktstats", "/daily"}
@@ -3183,6 +3307,11 @@ def _handle_callback(cb):
         return
     if data == "plan_help":
         send_message(chat_id, cmd_plan("/plan"),
+                     reply_markup=get_main_keyboard(chat_id))
+        return
+    if data == "calc":
+        _calc_set_pending(chat_id)
+        send_message(chat_id, _t(chat_id, "calc_prompt"),
                      reply_markup=get_main_keyboard(chat_id))
         return
 
@@ -3402,7 +3531,7 @@ def _handle_callback(cb):
     if command == "/totals":
         _LAST_TOTALS_ARGV = data.split()[1:]
     try:
-        reply = dispatch(command)
+        reply = dispatch(data)
     except Exception as e:
         reply = "\u26A0\ufe0f error: " + esc(str(e))[:400]
     send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
@@ -3469,6 +3598,8 @@ def handle(update):
         # Optional: show recognized text? keep it compact and safe.
         # send_message(chat_id, "🎤 " + esc(text[:1000]))
     command = text.split()[0].split("@")[0].lower()
+    if text.startswith("/"):
+        _calc_clear_pending(chat_id)
     # --- AI chat extensions ---
     if command == "/daily":
         send_message(chat_id, "\U0001F4CA \u0421\u043e\u0431\u0438\u0440\u0430\u044e \u043e\u0442\u0447\u0451\u0442...")
@@ -3548,12 +3679,25 @@ def handle(update):
             f"Referral starts: {m['referral_starts']}\n"
             f"Referral activated: {m['referral_activated_users']} ({rate(m['referral_conversion_rate'])})")
         return
+    if command == "/calc":
+        _track_command(chat_id, command)
+        reply, ok = _calc_compute(chat_id, text)
+        if not _calc_has_args(text):
+            _calc_set_pending(chat_id)
+        send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
+        return
     if not text.startswith("/"):
+        if _calc_is_pending(chat_id):
+            reply, ok = _calc_compute(chat_id, text)
+            if ok:
+                _calc_clear_pending(chat_id)
+            send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
+            return
         try:
             reply = ai_chat(chat_id, text)
         except Exception as e:
             reply = "\u26A0\uFE0F AI error: " + esc(str(e))[:400]
-        send_message(chat_id, reply)
+        send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
         return
     global _LAST_LIVE_ARGV, _LAST_TOTALS_ARGV, _LAST_CHAT_ID
     _LAST_CHAT_ID = chat_id
@@ -3563,11 +3707,11 @@ def handle(update):
         _LAST_TOTALS_ARGV = text.split()[1:]
     _track_command(chat_id, command)
     try:
-        reply = dispatch(command)
+        reply = dispatch(text)
     except Exception as e:
         reply = "\u26A0\uFE0F error while running " + esc(command) + ": " + esc(str(e))[:400]
     if reply:
-        send_message(chat_id, reply)
+        send_message(chat_id, reply, reply_markup=get_main_keyboard(chat_id))
 
 
 def _set_bot_menu() -> None:
@@ -3583,6 +3727,7 @@ def _set_bot_menu() -> None:
         ("totals", "Тоталы ТБ/ТМ"),
         ("bonuses", "Фрибеты и бонусы БК"),
         ("plan", "Matched betting план"),
+        ("calc", "Калькулятор: кэф × ставка = итог"),
         ("stats", "ROI за 7 дней"),
         ("status", "Статус бота"),
         ("subscribe", "Premium подписка"),

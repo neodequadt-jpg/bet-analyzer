@@ -57,7 +57,7 @@ class TestMainKeyboard(unittest.TestCase):
         self.assertEqual(len(rows), 4)
         self.assertEqual(len(rows[0]), 4)  # Value, Arb, Express, Report
         self.assertEqual(len(rows[1]), 4)  # Live, Totals, MMA, Signals
-        self.assertEqual(len(rows[2]), 3)  # Bonuses, Plan, Lay
+        self.assertEqual(len(rows[2]), 4)  # Bonuses, Plan, Lay, Calc
         self.assertEqual(len(rows[3]), 3)  # Stats, BK, Lang
 
     def test_callback_data(self):
@@ -66,7 +66,7 @@ class TestMainKeyboard(unittest.TestCase):
         expected = {
             "/value", "/arb", "/express", "/report",
             "live_sport:root", "totals_sport:root", "/mma", "/signals",
-            "bonuses", "plan_help", "lay_help",
+            "bonuses", "plan_help", "lay_help", "calc",
             "/stats", "bookmakers", "/lang",
         }
         self.assertEqual(datas, expected)
